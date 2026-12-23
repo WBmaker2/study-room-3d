@@ -1,0 +1,89 @@
+import { buildVirtualPeers } from '../data/virtual-peers';
+import { allSeatIds } from '../domain/seats';
+import { remainingMs } from '../domain/timer';
+import type { ScenePeer, SceneStatus } from '../scene/scene';
+import type { AppState } from './store';
+
+export type SeatOccupant = {
+  seatId: string;
+  name: string;
+  avatarColor: string;
+  isVirtual: boolean;
+  isMe: boolean;
+  status: SceneStatus;
+  statusLabel: string;
+  remainingSec: number;
+};
+
+/** 내 타이머 상태를 자리 표시용 상태로 바꾼다. */
+export function mySeatState(
+  state: AppState,
+  now: number,
+): { status: SceneStatus; statusLabel: string; remainingSec: number } {
+  const active = state.active;
+  if (!active) return { status: 'idle', statusLabel: '준비됨', remainingSec: 0 };
+  const sec = Math.ceil(remainingMs(active, now) / 1000);
+  switch (active.state) {
+    case 'focusing':
+      return { status: 'focusing', statusLabel: '집중 중', remainingSec: sec };
+    case 'paused':
+      return { status: 'focusing', statusLabel: '일시정지', remainingSec: sec };
+    case 'break':
+      return { status: 'break', statusLabel: '휴식 중', remainingSec: sec };
+    case 'breakPaused':
+      return { status: 'break', statusLabel: '휴식 일시정지', remainingSec: sec };
+  }
+}
+
+/** 24개 자리의 점유자(나 + 연습 친구)를 만든다. */
+export function buildSeatOccupants(state: AppState, now: number): Map<string, SeatOccupant> {
+  const map = new Map<string, SeatOccupant>();
+  const mySeat = state.profile?.seatId ?? null;
+  for (const peer of buildVirtualPeers(now, mySeat)) {
+    map.set(peer.seatId, {
+      seatId: peer.seatId,
+      name: peer.name,
+      avatarColor: peer.avatarColor,
+      isVirtual: true,
+      isMe: false,
+      status: peer.status,
+      statusLabel: peer.status === 'focusing' ? '집중 중' : '휴식 중',
+      remainingSec: peer.remainingSec,
+    });
+  }
+  if (mySeat && state.profile) {
+    const mine = mySeatState(state, now);
+    map.set(mySeat, {
+      seatId: mySeat,
+      name: state.profile.nickname,
+      avatarColor: state.profile.avatarColor,
+      isVirtual: false,
+      isMe: true,
+      status: mine.status,
+      statusLabel: mine.statusLabel,
+      remainingSec: mine.remainingSec,
+    });
+  }
+  return map;
+}
+
+export function toScenePeers(occupants: Map<string, SeatOccupant>): ScenePeer[] {
+  return [...occupants.values()].map((o) => ({
+    seatId: o.seatId,
+    name: o.name,
+    avatarColor: o.avatarColor,
+    status: o.status,
+    statusLabel: o.statusLabel,
+    remainingSec: o.remainingSec,
+    isVirtual: o.isVirtual,
+    isMe: o.isMe,
+  }));
+}
+
+/** 좌석 순서(행 우선)에서 첫 빈 자리 */
+export function firstEmptySeat(occupants: Map<string, SeatOccupant>): string | null {
+  for (const id of allSeatIds()) {
+    if (!occupants.has(id)) return id;
+  }
+  return null;
+}
