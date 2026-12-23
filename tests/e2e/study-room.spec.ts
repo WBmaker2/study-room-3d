@@ -35,13 +35,13 @@ test.describe('모각실 — 정적 자습실 (Phase 1)', () => {
 
     await expect(page.locator('canvas.scene-canvas')).toBeVisible({ timeout: 25_000 });
     await expect(page.locator('.seat-tag--virtual')).toHaveCount(6);
-    await expect(page.locator('.seat-banner')).toBeVisible();
-
-    await page.getByRole('button', { name: '자동으로 앉기' }).click();
+    // 자동 좌석 배정: 배너 없이 바로 내 자리가 생긴다
     await expect(page.locator('.seat-tag--me')).toContainText(NICK);
     await expect(page.locator('.seat-banner')).toBeHidden();
     await expect(page.locator('.hud__primary')).toBeEnabled();
     await expect(page.locator('.hud__primary')).toContainText('집중 시작 · 25분');
+    await expect(page.getByRole('button', { name: '자리 바꾸기' })).toBeVisible();
+    await expect(page.getByRole('button', { name: '발표 모드 열기' })).toBeVisible();
 
     const profile = await page.evaluate(
       () => JSON.parse(localStorage.getItem('mogaksil:v1:profile') ?? 'null') as Record<string, unknown> | null,
@@ -216,14 +216,12 @@ test.describe('모각실 — 정적 자습실 (Phase 1)', () => {
     await page.keyboard.press('Enter');
     await expect(page.locator('canvas.scene-canvas')).toBeVisible({ timeout: 25_000 });
 
-    await tabUntil(page, '자동으로 앉기');
-    await page.keyboard.press('Enter');
+    await expect(page.locator('.seat-tag--me')).toContainText('키보드학생');
     await tabUntil(page, '집중 시작');
     await page.keyboard.press('Enter');
     await expect(page.locator('.hud')).toHaveAttribute('data-state', 'focusing');
 
-    await page.keyboard.press('Tab');
-    await expect(page.getByRole('button', { name: '일시정지' })).toBeFocused();
+    await tabUntil(page, '일시정지');
     await page.keyboard.press('Enter');
     await expect(page.locator('.hud')).toHaveAttribute('data-state', 'paused');
   });

@@ -1,10 +1,11 @@
-import type { ActiveTimer, Garden, Profile, Session, TimerSettings } from '../domain/types';
+import type { ActiveTimer, Garden, Goal, Profile, Session, TimerSettings } from '../domain/types';
 import { gardensEqual, recomputeGarden } from '../domain/garden';
 import { appendSession } from '../domain/sessions';
 import { RECOVERY_WINDOW_MS, finishIfDue, localDate } from '../domain/timer';
 import {
   loadActive,
   loadGarden,
+  loadGoal,
   loadProfile,
   loadSessions,
   loadSettings,
@@ -25,6 +26,7 @@ export type BootstrapResult = {
   sessions: Session[];
   active: ActiveTimer | null;
   garden: Garden;
+  goal: Goal | null;
   recovery: Recovery;
   storagePersistent: boolean;
 };
@@ -39,6 +41,7 @@ export function bootstrap(kv: KeyValueStore, now: number): BootstrapResult {
   const settings = loadSettings(kv);
   let sessions = loadSessions(kv);
   let active = loadActive(kv);
+  const goal = loadGoal(kv);
   let recovery: Recovery = null;
 
   if (active) {
@@ -88,6 +91,7 @@ export function bootstrap(kv: KeyValueStore, now: number): BootstrapResult {
     sessions,
     active,
     garden,
+    goal,
     recovery,
     storagePersistent: kv.persistent,
   };

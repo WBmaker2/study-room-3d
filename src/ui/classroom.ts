@@ -1,8 +1,10 @@
 import type { Recovery } from '../app/bootstrap';
 import type { AppController } from '../app/controller';
+import { currentGoal } from '../app/controller';
 import { buildSeatOccupants, firstEmptySeat, toScenePeers } from '../app/selectors';
 import type { AppState, CompletionState } from '../app/store';
-import { hasFlower, plantStage } from '../domain/garden';
+import { breakGuideAt } from '../domain/break-guide';
+import { booksOnDesk, fruitCount, hasFlower, plantStage } from '../domain/garden';
 import { daySummary } from '../domain/sessions';
 import { focusElapsedMs, isManualEndRecordable, localDate } from '../domain/timer';
 import type { SceneHandle, SceneViewModel } from '../scene/scene';
@@ -10,6 +12,8 @@ import { createDialog, mountDialog } from './dialogs';
 import { formatDurationKo, h, icon, iconLabel } from './dom';
 import { mountGridView, type GridViewHandle } from './grid-view';
 import { mountHud } from './hud';
+import { openProjectorDialog } from './projector';
+import { openSeatDialog } from './seat-dialog';
 import { openSettingsDialog } from './settings';
 import { openStatsDialog } from './stats';
 
@@ -26,6 +30,18 @@ export function mountClassroom(root: HTMLElement, controller: AppController): ()
     iconLabel('chart', '기록'),
   );
   statsBtn.addEventListener('click', () => openStatsDialog(controller));
+  const seatBtn = h(
+    'button',
+    { type: 'button', class: 'btn btn--ghost btn--sm', 'aria-label': '자리 바꾸기' },
+    iconLabel('chair', '자리'),
+  );
+  seatBtn.addEventListener('click', () => openSeatDialog(controller));
+  const projectorBtn = h(
+    'button',
+    { type: 'button', class: 'btn btn--ghost btn--sm', 'aria-label': '발표 모드 열기' },
+    iconLabel('screen', '발표'),
+  );
+  projectorBtn.addEventListener('click', () => openProjectorDialog(controller));
   const settingsBtn = h(
     'button',
     { type: 'button', class: 'btn btn--ghost btn--sm', 'aria-label': '설정 열기' },
@@ -47,7 +63,7 @@ export function mountClassroom(root: HTMLElement, controller: AppController): ()
         h('h1', {}, '모각실'),
       ),
     ),
-    h('div', { class: 'topbar__right' }, todayChip, statsBtn, settingsBtn),
+    h('div', { class: 'topbar__right' }, todayChip, seatBtn, projectorBtn, statsBtn, settingsBtn),
   );
 
   const virtualNote = h(
@@ -107,6 +123,19 @@ export function mountClassroom(root: HTMLElement, controller: AppController): ()
     '드래그해서 둘러보기 · 휠/핀치로 확대 · 빈 책상을 클릭해 앉기',
   );
   const loadingEl = h('div', { class: 'stage__loading', hidden: true }, '교실을 준비하고 있어요…');
+  const cheerEl = h(
+    'div',
+    { class: 'stage-cheer', role: 'status', hidden: true },
+    '연습 친구들이 함께 기뻐해요!',
+  );
+  let cheerTimer = 0;
+  const showCheer = () => {
+    window.clearTimeout(cheerTimer);
+    cheerEl.hidden = false;
+    cheerTimer = window.setTimeout(() => {
+      cheerEl.hidden = true;
+    }, 2600);
+  };
 
   const stageWrap = h(
     'section',
@@ -116,6 +145,7 @@ export function mountClassroom(root: HTMLElement, controller: AppController): ()
     toolsEl,
     hintEl,
     loadingEl,
+    cheerEl,
   );
 
   const hudContainer = h('div', { class: 'classroom__hud' });
@@ -141,13 +171,22 @@ export function mountClassroom(root: HTMLElement, controller: AppController): ()
   function buildSceneVm(state = store.getState(), now = Date.now()): SceneViewModel {
     const occupants = buildSeatOccupants(state, now);
     const profile = state.profile;
+    const goal = currentGoal(state.goal, now);
+    const total = state.garden.totalFocusMin;
     return {
       mySeatId: profile?.seatId ?? null,
       nickname: profile?.nickname ?? '',
       avatarColor: profile?.avatarColor ?? '#3b82f6',
       lampColor: profile?.lampColor ?? '#fbbf24',
-      plantStage: plantStage(state.garden.totalFocusMin),
-      hasFlower: hasFlower(state.garden.totalFocusMin),
+      accessory: profile?.accessory ?? 0,
+      plantStage: plantStage(total),
+      hasFlower: hasFlower(total),
+      fruits: fruitCount(total),
+      books: booksOnDesk(state.garden.blocksCompleted),
+      goalText: goal?.text ?? null,
+      roomTheme: state.settings.roomTheme,
+      raining: state.settings.soundId === 'rain',
+      hour: new Date(now).getHours(),
       peers: toScenePeers(occupants),
       reducedMotion: effectiveReducedMotion(state),
     };
@@ -318,6 +357,7 @@ export function mountClassroom(root: HTMLElement, controller: AppController): ()
           { class: 'modal__subtitle' },
           `${info.breakMin}분 쉴까요? 완료한 블록은 오늘 기록과 화분에 담았어요.`,
         ),
+        h('p', { class: 'modal__guide' }, breakGuideAt(Date.now())),
       ),
       h('div', { class: 'modal__footer modal__footer--center' }, viewBtn, breakBtn),
     );
@@ -460,15 +500,27 @@ export function mountClassroom(root: HTMLElement, controller: AppController): ()
     a.garden !== b.garden ||
     a.sessions !== b.sessions ||
     a.settings !== b.settings ||
+    a.goal !== b.goal ||
     a.webglIssue !== b.webglIssue;
 
   const unsubscribe = store.subscribe((state, prev) => {
     if (!mounted) return;
     if (stageRelevant(state, prev)) syncStage();
     refreshHeaderAndHud();
-    if (state.completion && !prev.completion) openCompletionDialog(state.completion);
+    if (state.completion && !prev.completion) {
+      openCompletionDialog(state.completion);
+      if (sceneHandle && !effectiveReducedMotion(state)) sceneHandle.cheer();
+      if (toScenePeers(buildSeatOccupants(state, Date.now())).some((p) => p.isVirtual)) {
+        showCheer();
+      }
+    }
     if (state.recovery && !prev.recovery) openRecoveryDialog(state.recovery);
   });
+
+  const onResetView = () => sceneHandle?.resetView();
+  const onGlobalEndRequest = () => openEndDialog();
+  window.addEventListener('mogaksil:reset-view', onResetView);
+  window.addEventListener('mogaksil:end-request', onGlobalEndRequest);
 
   const onMotionChange = () => {
     if (!mounted) return;
@@ -494,6 +546,9 @@ export function mountClassroom(root: HTMLElement, controller: AppController): ()
   return () => {
     mounted = false;
     unsubscribe();
+    window.removeEventListener('mogaksil:reset-view', onResetView);
+    window.removeEventListener('mogaksil:end-request', onGlobalEndRequest);
+    window.clearTimeout(cheerTimer);
     motionQuery.removeEventListener('change', onMotionChange);
     window.clearInterval(peerTimer);
     for (const dlg of [completionDialog, recoveryDialog, endDialog]) {

@@ -40,6 +40,19 @@ export const ICONS = {
   trash: wrap('<path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13"/>'),
   check: wrap('<path d="M5 12l5 5L20 6"/>'),
   book: wrap('<path d="M4 5c3-1 5-1 8 1 3-2 5-2 8-1v13c-3-1-5-1-8 1-3-2-5-2-8-1V5Z"/><path d="M12 6v13"/>'),
+  chair: wrap('<path d="M7 3v9h10V3M6 12l-2 9M18 12l2 9M8 17h8"/>'),
+  screen: wrap('<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M12 16v4M8 20h8"/>'),
+  search: wrap('<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.2-4.2"/>'),
+  download: wrap('<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>'),
+  upload: wrap('<path d="M12 16V5M7 9l5-5 5 5M5 20h14"/>'),
+  copy: wrap('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>'),
+  code: wrap('<path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13 5l-2 14"/>'),
+  pencil: wrap('<path d="M4 20h4L19 9l-4-4L4 16v4Z"/><path d="M14 6l4 4"/>'),
+  users: wrap('<circle cx="9" cy="8" r="3"/><path d="M3 20c0-3 2.5-5 6-5s6 2 6 5"/><path d="M16 5.5a3 3 0 0 1 0 5.5M17 15c2.4.4 4 2.2 4 5"/>'),
+  bell: wrap('<path d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4l2-2Z"/><path d="M10 20a2 2 0 0 0 4 0"/>'),
+  lock: wrap('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>'),
+  qr: wrap('<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><path d="M14 14h2v2h-2zM18 18h2v2h-2zM18 14h2M14 18v2"/>'),
+  sparkle: wrap('<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3ZM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16Z"/>'),
 } as const;
 
 export type IconName = keyof typeof ICONS;

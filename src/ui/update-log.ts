@@ -43,7 +43,7 @@ export function openUpdateLogDialog(): void {
         if (update.children.length > 0) {
           const sub = h('ul', { class: 'timeline__sublist' });
           for (const child of update.children) sub.append(h('li', {}, child));
-          li.append(sub);
+          li.append(h('details', { class: 'timeline__details' }, h('summary', {}, '자세히 보기'), sub));
         }
         ul.append(li);
       }

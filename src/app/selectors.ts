@@ -10,6 +10,7 @@ export type SeatOccupant = {
   avatarColor: string;
   isVirtual: boolean;
   isMe: boolean;
+  accessory: number;
   status: SceneStatus;
   statusLabel: string;
   remainingSec: number;
@@ -40,12 +41,14 @@ export function buildSeatOccupants(state: AppState, now: number): Map<string, Se
   const map = new Map<string, SeatOccupant>();
   const mySeat = state.profile?.seatId ?? null;
   for (const peer of buildVirtualPeers(now, mySeat)) {
+    const peerNumber = Number(peer.id.split('-')[1] ?? '1') || 1;
     map.set(peer.seatId, {
       seatId: peer.seatId,
       name: peer.name,
       avatarColor: peer.avatarColor,
       isVirtual: true,
       isMe: false,
+      accessory: (peerNumber - 1) % 3,
       status: peer.status,
       statusLabel: peer.status === 'focusing' ? '집중 중' : '휴식 중',
       remainingSec: peer.remainingSec,
@@ -59,6 +62,7 @@ export function buildSeatOccupants(state: AppState, now: number): Map<string, Se
       avatarColor: state.profile.avatarColor,
       isVirtual: false,
       isMe: true,
+      accessory: state.profile.accessory ?? 0,
       status: mine.status,
       statusLabel: mine.statusLabel,
       remainingSec: mine.remainingSec,
@@ -77,6 +81,7 @@ export function toScenePeers(occupants: Map<string, SeatOccupant>): ScenePeer[] 
     remainingSec: o.remainingSec,
     isVirtual: o.isVirtual,
     isMe: o.isMe,
+    accessory: o.accessory,
   }));
 }
 

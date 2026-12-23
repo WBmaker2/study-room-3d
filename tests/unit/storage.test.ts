@@ -38,6 +38,7 @@ const profile: Profile = {
   nickname: '초록고래',
   avatarColor: '#3b82f6',
   lampColor: '#fbbf24',
+  accessory: 0,
   seatId: 'r2c4',
   viewMode: '3d',
 };
@@ -107,17 +108,44 @@ describe('storage: 스키마 검증', () => {
       focusMin: 500,
       breakMin: 0,
       longBreakMin: -3,
-      soundId: 'waves',
+      soundId: 'thunder',
       volume: 9,
       reducedMotion: 'yes',
     });
     expect(s).toEqual({
+      ...DEFAULT_SETTINGS,
       focusMin: 90,
       breakMin: 1,
       longBreakMin: 1,
       soundId: 'none',
       volume: 1,
       reducedMotion: false,
+    });
+  });
+
+  it('새 소리·테마·목표·접근성 설정을 검증한다', () => {
+    const s = sanitizeSettings({
+      soundId: 'waves',
+      theme: 'dark',
+      weeklyGoalBlocks: 99,
+      highContrast: true,
+      fontScale: 'large',
+      roomTheme: 'sunset',
+      notifications: true,
+      keepAwake: true,
+    });
+    expect(s.soundId).toBe('waves');
+    expect(s.theme).toBe('dark');
+    expect(s.weeklyGoalBlocks).toBe(50);
+    expect(s.highContrast).toBe(true);
+    expect(s.fontScale).toBe('large');
+    expect(s.roomTheme).toBe('sunset');
+    expect(s.notifications).toBe(true);
+    expect(s.keepAwake).toBe(true);
+    expect(sanitizeSettings({ theme: 'neon', fontScale: 'huge', roomTheme: 'mars' })).toMatchObject({
+      theme: 'system',
+      fontScale: 'normal',
+      roomTheme: 'classic',
     });
   });
 

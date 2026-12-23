@@ -2,12 +2,20 @@ import './styles/main.css';
 import { registerSW } from 'virtual:pwa-register';
 import { bootstrap } from './app/bootstrap';
 import { createController, type AppController } from './app/controller';
+import { installDiagnostics } from './app/diagnostics';
+import { showCompletionNotification } from './app/notify';
 import { createKeyValueStore, type StorageLike } from './app/storage';
+import { setupWakeLock } from './app/wake-lock';
 import { detectWebGL } from './app/webgl';
 import { createAudioEngine } from './audio/engine';
+import { SOUND_FILES } from './audio/sounds';
+import { initGlobalShortcuts } from './ui/command-palette';
 import { mountClassroom } from './ui/classroom';
+import { setupInstallPrompt } from './ui/install';
 import { mountOnboarding } from './ui/onboarding';
 import { mountToasts } from './ui/toast';
+
+installDiagnostics();
 
 const liveRegion = document.getElementById('live-region');
 function announce(message: string): void {
@@ -38,7 +46,15 @@ const audio = createAudioEngine({
     controller?.showToast('소리를 불러오지 못했어요. 연결을 확인하거나 다른 소리를 골라 주세요.');
   },
 });
-controller = createController({ kv, boot, audio, announce });
+controller = createController({
+  kv,
+  boot,
+  audio,
+  announce,
+  notify: (title, body, tag) => {
+    void showCompletionNotification(title, body, tag);
+  },
+});
 
 // 3D를 쓸 수 없는 기기·브라우저면 three.js를 불러오지 않고 2D로 시작한다.
 if (!detectWebGL()) controller.reportWebglUnsupported();
@@ -66,6 +82,7 @@ function renderScreen(): void {
   unmountScreen?.();
   unmountScreen = null;
   currentScreen = desired;
+  document.documentElement.dataset.screen = desired;
   unmountScreen =
     desired === 'classroom'
       ? mountClassroom(screenRoot as HTMLElement, controller)
@@ -73,23 +90,35 @@ function renderScreen(): void {
   window.scrollTo(0, 0);
 }
 
-// ---------- 모션 줄이기 (기기 설정 또는 사용자 설정) ----------
+// ---------- 표시 설정: 모션 줄이기·테마·고대비·글자 크기 ----------
 const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
-function applyMotionFlag(): void {
-  const effective = motionQuery.matches || controller.store.getState().settings.reducedMotion;
-  document.documentElement.dataset.reducedMotion = effective ? 'true' : 'false';
+const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
+const themeColorMeta = document.querySelector('meta[name="theme-color"]');
+
+function applyDisplayPrefs(): void {
+  const settings = controller.store.getState().settings;
+  const effectiveMotion = motionQuery.matches || settings.reducedMotion;
+  document.documentElement.dataset.reducedMotion = effectiveMotion ? 'true' : 'false';
+  const dark = settings.theme === 'dark' || (settings.theme === 'system' && darkQuery.matches);
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  document.documentElement.dataset.contrast = settings.highContrast ? 'high' : 'normal';
+  document.documentElement.dataset.font = settings.fontScale;
+  themeColorMeta?.setAttribute('content', dark ? '#1c2118' : '#606C38');
 }
 
 controller.store.subscribe((state, prev) => {
-  applyMotionFlag();
+  if (state.settings !== prev.settings) applyDisplayPrefs();
   renderScreen();
-  // screen이 바뀌지 않아도 프로필 유무로 한 번 더 확인한다
-  void state;
-  void prev;
 });
-motionQuery.addEventListener('change', applyMotionFlag);
-applyMotionFlag();
+motionQuery.addEventListener('change', applyDisplayPrefs);
+darkQuery.addEventListener('change', applyDisplayPrefs);
+applyDisplayPrefs();
 renderScreen();
+
+// ---------- 알림·화면 켜짐·전역 단축키 ----------
+setupWakeLock(controller.store);
+initGlobalShortcuts(controller);
+setupInstallPrompt();
 
 // ---------- 첫 사용자 동작에서 오디오 잠금 해제 + 저장된 배경음 시작 ----------
 function startSavedSound(): void {
@@ -110,7 +139,7 @@ document.addEventListener('visibilitychange', () => {
   } else {
     audio.resumeBackground();
     controller.tick();
-    applyMotionFlag();
+    applyDisplayPrefs();
   }
 });
 window.addEventListener('focus', () => controller.tick());
@@ -118,8 +147,8 @@ window.addEventListener('focus', () => controller.tick());
 // ---------- 사운드 백그라운드 워밍 (첫 유휴 시간) ----------
 function warmSounds(): void {
   const base = import.meta.env.BASE_URL || '/';
-  for (const name of ['rain', 'library', 'fire']) {
-    void fetch(`${base.replace(/\/?$/, '/')}sounds/${name}.mp3`).catch(() => undefined);
+  for (const path of Object.values(SOUND_FILES)) {
+    void fetch(`${base.replace(/\/?$/, '/')}${path}`).catch(() => undefined);
   }
 }
 const requestIdle = (

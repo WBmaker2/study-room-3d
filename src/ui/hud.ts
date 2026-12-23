@@ -1,9 +1,13 @@
 import type { AppController } from '../app/controller';
-import { hasFlower, plantStage } from '../domain/garden';
+import { currentGoal } from '../app/controller';
+import { SOUND_OPTIONS } from '../audio/sounds';
+import { breakGuideFor } from '../domain/break-guide';
+import { gardenLabel } from '../domain/garden';
 import { calcStreak, streakLabel } from '../domain/sessions';
 import { formatClock, remainingMs } from '../domain/timer';
 import type { SoundId } from '../domain/types';
 import { h, icon, iconLabel } from './dom';
+import { openGoalDialog } from './goal-dialog';
 
 export type HudCallbacks = {
   onOpenStats(): void;
@@ -15,13 +19,6 @@ export type HudHandle = {
   tick(now?: number): void;
   destroy(): void;
 };
-
-const SOUND_OPTIONS: Array<{ id: SoundId; label: string }> = [
-  { id: 'none', label: '무음' },
-  { id: 'rain', label: '빗소리' },
-  { id: 'library', label: '도서관' },
-  { id: 'fire', label: '모닥불' },
-];
 
 const BASE_TITLE = '모각실 — 3D 우리 반 자습실';
 
@@ -46,6 +43,7 @@ export function mountHud(
   let lastStateKey = '';
   let lastStreakText = '';
   let lastPlantText = '';
+  let lastGoalText = '';
   let milestoneKey = '';
   let announced5 = false;
   let announced1 = false;
@@ -150,6 +148,15 @@ export function mountHud(
   );
 
   // --- 메타 칩 ---
+  const goalText = h('span', { class: 'hud__goal-text' }, '목표 적기');
+  const goalChip = h(
+    'button',
+    { type: 'button', class: 'hud__chip hud__chip--btn hud__goal-chip' },
+    icon('target'),
+    goalText,
+  );
+  goalChip.addEventListener('click', () => openGoalDialog(controller));
+
   const viewToggleBtn = h('button', {
     type: 'button',
     class: 'hud__chip hud__chip--btn',
@@ -190,7 +197,15 @@ export function mountHud(
       { class: 'hud__sub' },
       sessionInfo,
       presetsEl,
-      h('div', { class: 'hud__meta' }, viewToggleBtn, soundWrap, plantChip, streakChip),
+      h(
+        'div',
+        { class: 'hud__meta' },
+        goalChip,
+        viewToggleBtn,
+        soundWrap,
+        plantChip,
+        streakChip,
+      ),
     ),
   );
   container.replaceChildren(hud);
@@ -292,8 +307,8 @@ export function mountHud(
           : active.state === 'paused'
             ? '일시정지했어요 · 계속하기를 누르면 이어져요'
             : active.state === 'break'
-              ? `${active.plannedMin}분 휴식 중 · 눈과 어깨를 잠깐 쉬어 주세요`
-              : '휴식이 멈춰 있어요 · 휴식 계속하기로 이어서 쉬어요';
+              ? `${active.plannedMin}분 휴식 중 · ${breakGuideFor(active.firstStartedAt)}`
+              : `휴식이 멈춰 있어요 · ${breakGuideFor(active.firstStartedAt)}`;
       if (sessionInfo.textContent !== info) sessionInfo.textContent = info;
     }
 
@@ -309,9 +324,18 @@ export function mountHud(
 
     if (soundSelect.value !== settings.soundId) soundSelect.value = settings.soundId;
 
+    // 오늘의 목표
+    const goal = currentGoal(state.goal, now);
+    const nextGoal = goal ? `목표: ${goal.text}` : '목표 적기';
+    if (nextGoal !== lastGoalText) {
+      lastGoalText = nextGoal;
+      goalText.textContent = nextGoal;
+      goalChip.title = goal ? `오늘의 목표: ${goal.text} (눌러서 고치기)` : '오늘의 목표 적기';
+      goalChip.classList.toggle('hud__goal-chip--empty', !goal);
+    }
+
     // 화분·연속 일수
-    const stage = plantStage(state.garden.totalFocusMin);
-    const nextPlant = `화분 ${stage}단계${hasFlower(state.garden.totalFocusMin) ? ' · 꽃' : ''}`;
+    const nextPlant = gardenLabel(state.garden.totalFocusMin);
     if (nextPlant !== lastPlantText) {
       lastPlantText = nextPlant;
       plantText.textContent = nextPlant;
@@ -342,7 +366,6 @@ export function mountHud(
       });
     }
 
-    // 상단 HUD 미리보기용: 남은 시간·제목·마일스톤
     tick(now);
   }
 
@@ -384,7 +407,6 @@ export function mountHud(
       lastTitle = title;
       document.title = title;
     }
-    // 1초에 한 번 streak 갱신(자정 경계 대비)
     const sec = Math.floor(now / 1000);
     if (sec !== lastSecond) {
       lastSecond = sec;

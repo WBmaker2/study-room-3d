@@ -1,22 +1,37 @@
 import type { AudioEngine } from '../audio/engine';
+import { buildVirtualPeers } from '../data/virtual-peers';
+import type { BackupData } from './backup';
+import { writeBackupToStorage } from './backup';
+import { recomputeGarden } from '../domain/garden';
 import { validateNickname, type NicknameResult } from '../domain/nickname';
-import { isValidSeatId, seatLabel } from '../domain/seats';
+import { allSeatIds, isValidSeatId, seatLabel } from '../domain/seats';
 import {
   breakFinishedIfDue,
   endManually,
   finishIfDue,
+  localDate,
   pause as pauseTimerState,
   resume as resumeTimerState,
   startBreak as beginBreak,
   startFocus as beginFocus,
 } from '../domain/timer';
-import type { ActiveTimer, Profile, TimerSettings, ViewMode } from '../domain/types';
+import type {
+  AccessoryId,
+  ActiveTimer,
+  Goal,
+  Profile,
+  SoundId,
+  TimerSettings,
+  ViewMode,
+} from '../domain/types';
 import { AVATAR_COLORS, LAMP_COLORS } from '../domain/types';
 import {
   clearAllData,
+  normalizeGoalText,
   sanitizeProfile,
   sanitizeSettings,
   saveActive,
+  saveGoal,
   saveProfile,
   saveSettings,
   type KeyValueStore,
@@ -28,6 +43,7 @@ export type NewProfileInput = {
   nickname: string;
   avatarColor: string;
   lampColor: string;
+  accessory?: AccessoryId;
   viewMode: ViewMode;
 };
 
@@ -37,6 +53,10 @@ export type AppController = {
   chooseSeat(seatId: string): void;
   updateProfile(patch: Partial<Profile>): void;
   updateSettings(patch: Partial<TimerSettings>): void;
+  setGoal(text: string): void;
+  importBackup(data: BackupData): void;
+  previewSound(soundId: SoundId, volume: number): void;
+  stopPreview(): void;
   startFocus(): void;
   pauseTimer(): void;
   resumeTimer(): void;
@@ -61,12 +81,26 @@ export type ControllerDeps = {
   boot: ReturnType<typeof import('./bootstrap').bootstrap>;
   audio: AudioEngine;
   announce: (message: string) => void;
+  notify?: (title: string, body: string, tag?: string) => void;
 };
+
+/** 오늘 아직 목표가 없거나 날짜가 지났으면 null */
+export function currentGoal(goal: Goal | null, now: number): Goal | null {
+  if (!goal) return null;
+  return goal.date === localDate(now) ? goal : null;
+}
+
+/** 내 좌석이 없을 때 연습 친구 좌석을 피해 첫 빈 자리를 고른다 (하루 동안 고정) */
+export function autoSeatId(now: number): string | null {
+  const virtualSeats = new Set(buildVirtualPeers(now, null).map((p) => p.seatId));
+  return allSeatIds().find((id) => !virtualSeats.has(id)) ?? null;
+}
 
 export function createController(deps: ControllerDeps): AppController {
   const { kv, boot, audio } = deps;
   const store = createStore(createInitialState(boot));
   let toastSeq = 0;
+  let previewTimer: ReturnType<typeof setTimeout> | null = null;
   const announce = (message: string) => deps.announce(message);
 
   const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
@@ -92,6 +126,13 @@ export function createController(deps: ControllerDeps): AppController {
     saveActive(kv, active);
   };
 
+  const clearPreviewTimer = () => {
+    if (previewTimer !== null) {
+      clearTimeout(previewTimer);
+      previewTimer = null;
+    }
+  };
+
   const finishBreak = () => {
     persistActive(null);
     store.setState({
@@ -99,6 +140,9 @@ export function createController(deps: ControllerDeps): AppController {
       toast: toast('휴식이 끝났어요. 다시 집중해 볼까요?'),
     });
     audio.playChime('breakDone');
+    if (store.getState().settings.notifications) {
+      deps.notify?.('휴식 완료', '휴식이 끝났어요. 다시 집중해 볼까요?', 'break-done');
+    }
     announce('휴식이 끝났어요. 다시 집중해 볼까요?');
   };
 
@@ -118,17 +162,19 @@ export function createController(deps: ControllerDeps): AppController {
         : LAMP_COLORS[0];
       const viewMode: ViewMode =
         input.viewMode === '2d' || state.webglIssue === 'unsupported' ? '2d' : '3d';
+      const now = Date.now();
       const profile: Profile = {
         nickname: result.value,
         avatarColor,
         lampColor,
-        seatId: null,
+        accessory: input.accessory === 1 || input.accessory === 2 ? input.accessory : 0,
+        seatId: autoSeatId(now),
         viewMode,
       };
       saveProfile(kv, profile);
       audio.unlock();
       store.setState({ profile, screen: 'classroom' });
-      announce('프로필을 만들었어요. 빈 책상을 눌러 앉거나 자동으로 앉기를 눌러 주세요.');
+      announce('프로필을 만들었어요. 자리를 정해 두었으니 바로 집중을 시작할 수 있어요.');
       return { ok: true, value: result.value };
     },
 
@@ -139,7 +185,7 @@ export function createController(deps: ControllerDeps): AppController {
       const next: Profile = { ...state.profile, seatId };
       saveProfile(kv, next);
       store.setState({ profile: next });
-      announce(`${seatLabel(seatId)} 자리에 앉았어요. 이제 집중을 시작할 수 있어요.`);
+      announce(`${seatLabel(seatId)} 자리에 앉았어요.`);
     },
 
     updateProfile(patch) {
@@ -158,6 +204,7 @@ export function createController(deps: ControllerDeps): AppController {
 
     updateSettings(patch) {
       const state = store.getState();
+      clearPreviewTimer();
       const next = sanitizeSettings({ ...state.settings, ...patch });
       saveSettings(kv, next);
       audio.unlock();
@@ -165,6 +212,63 @@ export function createController(deps: ControllerDeps): AppController {
       if (next.soundId !== 'none' || state.settings.soundId !== 'none') {
         audio.setBackground(next.soundId, next.volume);
       }
+    },
+
+    setGoal(text) {
+      const now = Date.now();
+      const clean = normalizeGoalText(text);
+      if (clean.length === 0) {
+        saveGoal(kv, null);
+        store.setState({ goal: null });
+        announce('오늘의 목표를 지웠어요.');
+        return;
+      }
+      const goal: Goal = { date: localDate(now), text: clean };
+      saveGoal(kv, goal);
+      store.setState({ goal });
+      showToast('오늘의 목표를 칠판에 적었어요.');
+      announce(`오늘의 목표를 적었어요. ${clean}`);
+    },
+
+    importBackup(data) {
+      clearPreviewTimer();
+      writeBackupToStorage(kv, data);
+      audio.stopAll();
+      const sessions = data.sessions;
+      const garden = recomputeGarden(sessions);
+      const screen = data.profile ? 'classroom' : 'onboarding';
+      store.setState({
+        profile: data.profile,
+        settings: sanitizeSettings(data.settings),
+        sessions,
+        active: data.active,
+        garden,
+        goal: data.goal,
+        screen,
+        recovery: null,
+        completion: null,
+        toast: toast('기록을 불러왔어요.'),
+      });
+      announce('저장한 기록을 불러왔어요.');
+    },
+
+    previewSound(soundId, volume) {
+      clearPreviewTimer();
+      audio.unlock();
+      const vol = clamp(volume, 0, 1);
+      audio.setBackground(soundId, vol);
+      previewTimer = setTimeout(() => {
+        previewTimer = null;
+        const s = store.getState().settings;
+        audio.setBackground(s.soundId, s.volume);
+      }, 3200);
+    },
+
+    stopPreview() {
+      if (previewTimer === null) return;
+      clearPreviewTimer();
+      const s = store.getState().settings;
+      audio.setBackground(s.soundId, s.volume);
     },
 
     startFocus() {
@@ -284,6 +388,14 @@ export function createController(deps: ControllerDeps): AppController {
           },
         });
         audio.playChime('focusDone');
+        audio.duckBackground?.(1200);
+        if (state.settings.notifications) {
+          deps.notify?.(
+            '집중 완료!',
+            `${active.plannedMin}분 집중을 마쳤어요. ${state.settings.breakMin}분 쉬어 갈까요?`,
+            'focus-done',
+          );
+        }
         announce(`${active.plannedMin}분 집중을 마쳤어요. 오늘 기록에 더했어요.`);
         return;
       }
@@ -330,6 +442,7 @@ export function createController(deps: ControllerDeps): AppController {
 
     resetAll() {
       const prev = store.getState();
+      clearPreviewTimer();
       clearAllData(kv);
       audio.stopAll();
       const fresh = emptyState();

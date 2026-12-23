@@ -77,4 +77,25 @@ describe('quality: 자동 품질 하향', () => {
     const decision = feed(g, 28, 10);
     expect(decision.changed).toBe(false);
   });
+
+  it('평균은 낮아도 p95가 45ms를 넘으면 하향한다', () => {
+    const g = createQualityGovernor({ warmupFrames: 0, sampleSize: 20 });
+    feed(g, 10, 19);
+    const decision = g.recordFrame(200);
+    expect(decision.changed).toBe(true);
+    expect(decision.dpr).toBe(1.25);
+  });
+
+  it('저사양 추정 기기는 1.25에서 시작한다', () => {
+    const g = createQualityGovernor({ warmupFrames: 0, lowEnd: true });
+    expect(g.dpr).toBe(1.25);
+    expect(feed(g, 35, 60).changed).toBe(true);
+    expect(g.dpr).toBe(1.0);
+    expect(feed(g, 35, 60).suggest2d).toBe(true);
+  });
+
+  it('Node 환경에서는 저사양 추정이 false다', async () => {
+    const { detectLowEndDevice } = await import('../../src/scene/quality');
+    expect(detectLowEndDevice()).toBe(false);
+  });
 });

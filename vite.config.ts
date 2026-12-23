@@ -52,6 +52,7 @@ export default defineConfig({
         navigateFallback: 'index.html',
         cleanupOutdatedCaches: true,
         clientsClaim: true,
+        importScripts: ['notification-sw.js'],
         runtimeCaching: [
           {
             urlPattern: ({ url }) =>

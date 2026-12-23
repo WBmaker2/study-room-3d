@@ -1,7 +1,14 @@
 import type { AppController } from '../app/controller';
 import { validateNickname } from '../domain/nickname';
-import { AVATAR_COLORS, LAMP_COLORS, type ViewMode } from '../domain/types';
+import {
+  ACCESSORY_LABELS,
+  AVATAR_COLORS,
+  LAMP_COLORS,
+  type AccessoryId,
+  type ViewMode,
+} from '../domain/types';
 import { h, icon, iconLabel } from './dom';
+import { canInstall, onInstallChange, promptInstall, setupInstallPrompt } from './install';
 import { openUpdateLogDialog } from './update-log';
 
 const AVATAR_NAMES = ['파랑', '초록', '주황', '분홍', '보라', '청록', '노랑', '빨강'];
@@ -43,8 +50,52 @@ function swatchGroup(
   };
 }
 
+function accessoryGroup(): { fieldset: HTMLFieldSetElement; getValue: () => AccessoryId } {
+  const fieldset = h('fieldset', { class: 'swatches' });
+  fieldset.append(h('legend', {}, '아바타 꾸미기'));
+  const options = h('div', { class: 'picks', role: 'radiogroup', 'aria-label': '아바타 꾸미기' });
+  ACCESSORY_LABELS.forEach((label, index) => {
+    const input = h('input', {
+      type: 'radio',
+      name: 'accessory',
+      value: String(index),
+      class: 'sr-only pick__input',
+      checked: index === 0,
+    });
+    options.append(
+      h(
+        'label',
+        { class: 'pick' },
+        input,
+        h('span', { class: 'pick__box' }, label),
+      ),
+    );
+  });
+  fieldset.append(options);
+  return {
+    fieldset,
+    getValue: () => {
+      const checked = fieldset.querySelector<HTMLInputElement>('input[name="accessory"]:checked');
+      const n = Number(checked?.value ?? 0);
+      return n === 1 || n === 2 ? n : 0;
+    },
+  };
+}
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+function svgEl<K extends keyof SVGElementTagNameMap>(
+  tag: K,
+  attrs: Record<string, string>,
+): SVGElementTagNameMap[K] {
+  const el = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+  return el;
+}
+
 export function mountOnboarding(root: HTMLElement, controller: AppController): () => void {
   const state = controller.store.getState();
+  setupInstallPrompt();
 
   const nicknameInput = h('input', {
     id: 'nickname',
@@ -67,43 +118,63 @@ export function mountOnboarding(root: HTMLElement, controller: AppController): (
 
   const avatar = swatchGroup('avatarColor', '아바타 색', AVATAR_COLORS, AVATAR_NAMES);
   const lamp = swatchGroup('lampColor', '램프 색', LAMP_COLORS, LAMP_NAMES);
+  const accessory = accessoryGroup();
 
-  // 미리보기 SVG (외부 입력 없이 색상만 반영)
-  const previewBody = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-  previewBody.setAttribute('x', '32');
-  previewBody.setAttribute('y', '62');
-  previewBody.setAttribute('width', '56');
-  previewBody.setAttribute('height', '42');
-  previewBody.setAttribute('rx', '22');
-  previewBody.setAttribute('fill', AVATAR_COLORS[0]);
-  const previewLamp = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-  previewLamp.setAttribute('cx', '60');
-  previewLamp.setAttribute('cy', '22');
-  previewLamp.setAttribute('r', '8');
-  previewLamp.setAttribute('fill', LAMP_COLORS[0]);
-  const preview = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  preview.setAttribute('viewBox', '0 0 120 120');
-  preview.setAttribute('class', 'avatar-preview');
-  preview.setAttribute('role', 'img');
-  preview.setAttribute('aria-label', '아바타 미리보기');
-  const previewBg = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-  previewBg.setAttribute('cx', '60');
-  previewBg.setAttribute('cy', '60');
-  previewBg.setAttribute('r', '56');
-  previewBg.setAttribute('fill', '#D4B895');
-  const previewHead = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-  previewHead.setAttribute('cx', '60');
-  previewHead.setAttribute('cy', '46');
-  previewHead.setAttribute('r', '20');
-  previewHead.setAttribute('fill', '#F1DFC4');
-  preview.append(previewBg, previewBody, previewHead, previewLamp);
+  // 미리보기 SVG (외부 입력 없이 색상·꾸미기만 반영)
+  const previewBody = svgEl('rect', {
+    x: '32',
+    y: '62',
+    width: '56',
+    height: '42',
+    rx: '22',
+    fill: AVATAR_COLORS[0],
+  });
+  const previewLamp = svgEl('circle', { cx: '60', cy: '20', r: '7', fill: LAMP_COLORS[0] });
+  const previewHead = svgEl('circle', { cx: '60', cy: '46', r: '20', fill: '#F1DFC4' });
+  const previewBun = svgEl('circle', { cx: '60', cy: '23', r: '7', fill: '#4a3a2c' });
+  previewBun.style.display = 'none';
+  const previewCupL = svgEl('circle', { cx: '39', cy: '47', r: '5.5', fill: '#35373d' });
+  const previewCupR = svgEl('circle', { cx: '81', cy: '47', r: '5.5', fill: '#35373d' });
+  const previewBand = svgEl('path', {
+    d: 'M39 47 A21 21 0 0 1 81 47',
+    fill: 'none',
+    stroke: '#35373d',
+    'stroke-width': '4',
+    'stroke-linecap': 'round',
+  });
+  previewCupL.style.display = 'none';
+  previewCupR.style.display = 'none';
+  previewBand.style.display = 'none';
+
+  const preview = svgEl('svg', {
+    viewBox: '0 0 120 120',
+    class: 'avatar-preview',
+    role: 'img',
+    'aria-label': '아바타 미리보기',
+  });
+  preview.append(
+    svgEl('circle', { cx: '60', cy: '60', r: '56', fill: '#D4B895' }),
+    previewBody,
+    previewHead,
+    previewLamp,
+    previewBun,
+    previewBand,
+    previewCupL,
+    previewCupR,
+  );
 
   const syncPreview = () => {
     previewBody.setAttribute('fill', avatar.getValue());
     previewLamp.setAttribute('fill', lamp.getValue());
+    const acc = accessory.getValue();
+    previewBun.style.display = acc === 1 ? '' : 'none';
+    previewBand.style.display = acc === 2 ? '' : 'none';
+    previewCupL.style.display = acc === 2 ? '' : 'none';
+    previewCupR.style.display = acc === 2 ? '' : 'none';
   };
   avatar.fieldset.addEventListener('change', syncPreview);
   lamp.fieldset.addEventListener('change', syncPreview);
+  accessory.fieldset.addEventListener('change', syncPreview);
 
   const webglUnsupported = state.webglIssue === 'unsupported';
 
@@ -144,6 +215,7 @@ export function mountOnboarding(root: HTMLElement, controller: AppController): (
       lamp.fieldset,
       h('div', { class: 'onboarding__preview' }, preview),
     ),
+    h('div', { class: 'onboarding__accessory' }, accessory.fieldset),
     h(
       'div',
       { class: 'onboarding__actions' },
@@ -154,6 +226,11 @@ export function mountOnboarding(root: HTMLElement, controller: AppController): (
       'p',
       { class: 'fineprint' },
       '계정도 이메일도 필요 없어요. 기록은 이 기기 안에만 저장돼요.',
+    ),
+    h(
+      'p',
+      { class: 'fineprint fineprint--soft' },
+      '자리는 자동으로 정해지고, 교실에서 [자리 바꾸기]로 언제든 옮길 수 있어요.',
     ),
   );
 
@@ -180,6 +257,7 @@ export function mountOnboarding(root: HTMLElement, controller: AppController): (
       nickname: result.value,
       avatarColor: avatar.getValue(),
       lampColor: lamp.getValue(),
+      accessory: accessory.getValue(),
       viewMode: mode,
     });
     if (!outcome.ok) {
@@ -203,6 +281,25 @@ export function mountOnboarding(root: HTMLElement, controller: AppController): (
     iconLabel('history', '업데이트 내역'),
   );
   updatesBtn.addEventListener('click', () => openUpdateLogDialog());
+
+  const installBtn = h(
+    'button',
+    { type: 'button', class: 'btn btn--outline btn--sm' },
+    iconLabel('download', '앱으로 설치'),
+  );
+  installBtn.hidden = !canInstall();
+  installBtn.addEventListener('click', () => {
+    void promptInstall().then((result) => {
+      if (result === 'unavailable') {
+        controller.showToast('지금은 설치 안내를 띄울 수 없어요. 브라우저 메뉴의 [홈 화면에 추가]를 이용해 주세요.');
+      } else if (result === 'accepted') {
+        controller.showToast('홈 화면에 모각실을 설치했어요.');
+      }
+    });
+  });
+  const unsubscribeInstall = onInstallChange(() => {
+    installBtn.hidden = !canInstall();
+  });
 
   const view = h(
     'main',
@@ -240,13 +337,15 @@ export function mountOnboarding(root: HTMLElement, controller: AppController): (
         ),
       ),
     ),
-    h('footer', { class: 'onboarding__footer' }, updatesBtn),
+    h('div', { class: 'onboarding__footer' }, installBtn, updatesBtn),
   );
 
   root.replaceChildren(view);
   refresh(false);
+  syncPreview();
 
   return () => {
+    unsubscribeInstall();
     root.replaceChildren();
   };
 }

@@ -1,8 +1,9 @@
-"""모각실 배경음 루프(빗소리·도서관·모닥불)를 합성해 MP3로 저장한다.
+"""모각실 배경음 루프 6종(빗소리·도서관·모닥불·카페·백색소음·파도)을 합성해 MP3로 저장한다.
 
 필요: numpy, ffmpeg(libmp3lame). 실행: python3 scripts/gen_sounds.py
-출력: public/sounds/{rain,library,fire}.mp3  (각 20초, 모노, 44.1kHz)
+출력: public/sounds/{rain,library,fire,cafe,white,waves}.mp3 (각 16초, 모노 44.1kHz 40kbps)
 모든 필터를 FFT 순환 필터로 적용하고 이벤트를 modulo로 감아 루프 이음매가 없다.
+합계 480KB 이하(배경음 예산 500KB).
 """
 from __future__ import annotations
 
@@ -14,9 +15,9 @@ import wave
 import numpy as np
 
 SR = 44100
-DUR = 20.0
+DUR = 16.0
 N = int(SR * DUR)
-BITRATE = "64k"
+BITRATE = "40k"
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT_DIR = os.path.join(HERE, "..", "public", "sounds")
@@ -190,6 +191,75 @@ def make_fire() -> np.ndarray:
     return normalize(mix, 0.105)
 
 
+def make_white() -> np.ndarray:
+    t = np.arange(N) / SR
+    white = shaped_noise(lambda f: 1.0 / np.sqrt(np.maximum(f, 20.0) / 120.0 + 1.0))
+    white /= np.max(np.abs(white)) + 1e-9
+    tint = shaped_noise(bandpass(500, 3800, 1.1))
+    tint /= np.max(np.abs(tint)) + 1e-9
+    slow = 0.94 + 0.04 * np.sin(2 * np.pi * 0.125 * t) + 0.02 * np.sin(2 * np.pi * 0.5 * t + 1.0)
+    mix = (white * 0.8 + tint * 0.22) * slow
+    return normalize(mix, 0.085)
+
+
+def make_waves() -> np.ndarray:
+    t = np.arange(N) / SR
+    cycles = 2.0  # 16초에 파도 2번
+    swell = (0.5 - 0.5 * np.cos(2 * np.pi * cycles * t / DUR)) ** 1.8
+    surf = shaped_noise(bandpass(170, 3200, 1.1))
+    surf /= np.max(np.abs(surf)) + 1e-9
+    foam = shaped_noise(bandpass(1100, 5600, 1.2))
+    foam /= np.max(np.abs(foam)) + 1e-9
+    low = shaped_noise(lowpass(170, 1.5))
+    low /= np.max(np.abs(low)) + 1e-9
+    mix = low * 0.2 + surf * (0.22 + 0.62 * swell) + foam * (0.05 + 0.32 * swell**2)
+    return normalize(mix, 0.095)
+
+
+def make_cafe() -> np.ndarray:
+    t = np.arange(N) / SR
+    room = shaped_noise(bandpass(120, 1300, 1.2))
+    room /= np.max(np.abs(room)) + 1e-9
+    murmur = shaped_noise(bandpass(230, 1500, 1.3))
+    murmur /= np.max(np.abs(murmur)) + 1e-9
+    voice = (
+        0.55
+        + 0.2 * np.sin(2 * np.pi * 0.25 * t + 0.2)
+        + 0.12 * np.sin(2 * np.pi * 0.75 * t + 1.4)
+        + 0.06 * np.sin(2 * np.pi * 1.75 * t + 0.7)
+    )
+    mix = room * 0.5 + murmur * voice * 0.85
+
+    # 컵 부딪히는 소리
+    clinks = np.zeros(N)
+    for _ in range(7):
+        f0 = rng.uniform(1700, 3200)
+        tau = rng.uniform(0.03, 0.085)
+        length = int(min(0.35, tau * 5) * SR)
+        tt = np.arange(length) / SR
+        env = np.exp(-tt / tau) * np.minimum(1.0, tt / 0.002)
+        tone = (
+            np.sin(2 * np.pi * f0 * tt)
+            + 0.5 * np.sin(2 * np.pi * f0 * 1.51 * tt)
+            + 0.28 * np.sin(2 * np.pi * f0 * 2.03 * tt)
+        ) * env
+        add_wrapped(clinks, int(rng.uniform(0, N)), tone, rng.uniform(0.025, 0.06))
+
+    # 머신 김이 나는 듯한 부드러운 쉿소리
+    hiss = np.zeros(N)
+    for start_sec in (3.4, 10.8):
+        dur = 1.7
+        length = int(dur * SR)
+        tt = np.arange(length) / SR
+        n = rng.standard_normal(length)
+        smooth = np.convolve(n, np.ones(8) / 8, mode="same")
+        n = n - smooth * 0.8
+        env = np.sin(np.pi * tt / dur) ** 1.5
+        add_wrapped(hiss, int(start_sec * SR), n * env, 0.022)
+
+    return normalize(mix + clinks + hiss, 0.075)
+
+
 def write_wav(path: str, data: np.ndarray) -> None:
     pcm = np.clip(data, -1.0, 1.0)
     pcm16 = (pcm * 32767.0).astype("<i2")
@@ -235,3 +305,6 @@ if __name__ == "__main__":
     encode("rain", make_rain())
     encode("library", make_library())
     encode("fire", make_fire())
+    encode("cafe", make_cafe())
+    encode("white", make_white())
+    encode("waves", make_waves())

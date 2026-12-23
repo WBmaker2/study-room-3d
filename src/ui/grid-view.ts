@@ -1,4 +1,4 @@
-import type { AppController } from '../app/controller';
+import { currentGoal, type AppController } from '../app/controller';
 import { buildSeatOccupants, type SeatOccupant } from '../app/selectors';
 import { seatLabel } from '../domain/seats';
 import { formatClock } from '../domain/timer';
@@ -35,6 +35,7 @@ function occupantSignature(
 
 export function mountGridView(container: HTMLElement, controller: AppController): GridViewHandle {
   const grid = h('div', { class: 'seat-grid', role: 'list', 'aria-label': '24개 자리 목록' });
+  const goalEl = h('p', { class: 'grid-view__goal' });
   const view = h(
     'section',
     { class: 'grid-view', 'aria-labelledby': 'grid-title' },
@@ -47,6 +48,7 @@ export function mountGridView(container: HTMLElement, controller: AppController)
         {},
         '24개 자리를 카드로 보여줘요. 빈 자리 카드를 누르면 그 자리에 앉아요. Tab 키로 자리를 옮겨 다닐 수 있어요.',
       ),
+      goalEl,
     ),
     grid,
   );
@@ -132,6 +134,10 @@ export function mountGridView(container: HTMLElement, controller: AppController)
   }
 
   function render(now = Date.now()) {
+    const state = controller.store.getState();
+    const goal = currentGoal(state.goal, now);
+    goalEl.textContent = goal ? `오늘의 목표 · ${goal.text}` : '오늘의 목표를 적어 칠판에 띄워 보세요.';
+    goalEl.classList.toggle('grid-view__goal--empty', !goal);
     sync(now, true);
   }
 

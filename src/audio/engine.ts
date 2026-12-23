@@ -1,4 +1,5 @@
 import type { SoundId } from '../domain/types';
+import { SOUND_FILES } from './sounds';
 
 export type ChimeKind = 'focusDone' | 'breakDone';
 
@@ -11,17 +12,13 @@ export type AudioEngine = {
   setVolume(volume: number): void;
   pauseBackground(): void;
   resumeBackground(): void;
+  /** 완료 차임과 겹치지 않게 배경음을 잠깐 낮췄다가 되돌린다 */
+  duckBackground(ms?: number): void;
   stopAll(): void;
 };
 
 export type AudioEngineOptions = {
   onBackgroundError?: (soundId: SoundId) => void;
-};
-
-const SOUND_FILES: Record<Exclude<SoundId, 'none'>, string> = {
-  rain: 'sounds/rain.mp3',
-  library: 'sounds/library.mp3',
-  fire: 'sounds/fire.mp3',
 };
 
 function resolveAsset(path: string): string {
@@ -36,6 +33,8 @@ export function createAudioEngine(options: AudioEngineOptions = {}): AudioEngine
   let bgAudio: HTMLAudioElement | null = null;
   let pausedByHide = false;
   let errorReportedFor: SoundId | null = null;
+  let duckTimer: ReturnType<typeof setTimeout> | null = null;
+  let duckStep: ReturnType<typeof setInterval> | null = null;
 
   const ensureContext = (): AudioContext | null => {
     if (typeof window === 'undefined') return null;
@@ -56,7 +55,19 @@ export function createAudioEngine(options: AudioEngineOptions = {}): AudioEngine
     return ctx;
   };
 
+  const clearDuck = () => {
+    if (duckTimer !== null) {
+      clearTimeout(duckTimer);
+      duckTimer = null;
+    }
+    if (duckStep !== null) {
+      clearInterval(duckStep);
+      duckStep = null;
+    }
+  };
+
   const stopBackground = () => {
+    clearDuck();
     if (bgAudio) {
       bgAudio.pause();
       bgAudio.removeAttribute('src');
@@ -139,7 +150,7 @@ export function createAudioEngine(options: AudioEngineOptions = {}): AudioEngine
 
     setVolume(volume) {
       currentVolume = Math.min(1, Math.max(0, volume));
-      if (bgAudio) bgAudio.volume = currentVolume;
+      if (bgAudio && duckTimer === null) bgAudio.volume = currentVolume;
     },
 
     pauseBackground() {
@@ -155,6 +166,35 @@ export function createAudioEngine(options: AudioEngineOptions = {}): AudioEngine
         const playPromise = bgAudio.play();
         if (playPromise) playPromise.catch(() => undefined);
       }
+    },
+
+    duckBackground(ms = 1200) {
+      if (!bgAudio) return;
+      clearDuck();
+      const target = 0.18;
+      let step = 0;
+      const steps = 5;
+      duckStep = setInterval(() => {
+        step += 1;
+        if (step >= steps) {
+          if (duckStep !== null) {
+            clearInterval(duckStep);
+            duckStep = null;
+          }
+          return;
+        }
+        if (bgAudio) {
+          bgAudio.volume = currentVolume * (1 - (1 - target) * (step / steps));
+        }
+      }, 35);
+      duckTimer = setTimeout(() => {
+        duckTimer = null;
+        if (duckStep !== null) {
+          clearInterval(duckStep);
+          duckStep = null;
+        }
+        if (bgAudio) bgAudio.volume = currentVolume;
+      }, ms);
     },
 
     stopAll() {

@@ -1,10 +1,11 @@
 import * as THREE from 'three';
+import type { RoomTheme } from '../domain/types';
 import { formatClock } from '../domain/timer';
 import { h, icon } from '../ui/dom';
 import type { IconName } from '../ui/icons';
-import { createAvatars } from './avatars';
+import { createAvatars, type AvatarSpec } from './avatars';
 import { ClassroomCamera } from './camera';
-import { createQualityGovernor } from './quality';
+import { createQualityGovernor, detectLowEndDevice } from './quality';
 import { createRoom, seatIdFromInstance, seatLabelAnchor } from './room';
 
 export type SceneStatus = 'focusing' | 'break' | 'away' | 'idle';
@@ -18,6 +19,7 @@ export type ScenePeer = {
   remainingSec: number;
   isVirtual: boolean;
   isMe: boolean;
+  accessory?: number;
 };
 
 export type SceneViewModel = {
@@ -25,8 +27,15 @@ export type SceneViewModel = {
   nickname: string;
   avatarColor: string;
   lampColor: string;
+  accessory: number;
   plantStage: number;
   hasFlower: boolean;
+  fruits: number;
+  books: number;
+  goalText: string | null;
+  roomTheme: RoomTheme;
+  raining: boolean;
+  hour: number;
   peers: ScenePeer[];
   reducedMotion: boolean;
 };
@@ -42,6 +51,7 @@ export type SceneHandle = {
   rotateBy(yawDeltaDeg: number): void;
   zoomBy(factor: number): void;
   resetView(): void;
+  cheer(): void;
   dispose(): void;
 };
 
@@ -63,8 +73,11 @@ type TagRefs = {
   lastClass: string;
 };
 
+const CALIBRATION_FRAMES = 160;
+
 /**
  * 3D 교실 장면. three·DOM·렌더러를 여기서만 다루고, 호출자는 뷰모델과 콜백만 주고받는다.
+ * 변화가 있을 때만 렌더한다(시작 시 보정 프레임 뒤 유휴 시 루프 정지).
  * WebGL 렌더러를 만들지 못하면 예외를 던진다(호출자가 2D로 전환).
  */
 export function createClassroomScene(
@@ -89,8 +102,11 @@ export function createClassroomScene(
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 80);
   const cameraCtl = new ClassroomCamera();
+  const lowEnd = detectLowEndDevice();
   const governor = createQualityGovernor({
     dpr: Math.min(window.devicePixelRatio || 1, 1.5),
+    lowEnd,
+    warmupFrames: 60,
   });
   renderer.setPixelRatio(governor.dpr);
 
@@ -106,16 +122,28 @@ export function createClassroomScene(
   const overlay = h('div', { class: 'scene-labels' });
   container.append(canvas, overlay);
 
-  const room = createRoom(scene);
+  const room = createRoom(scene, initial.roomTheme);
   const avatars = createAvatars(scene);
 
   let width = 1;
   let height = 1;
   let disposed = false;
   let labelsDirty = true;
+  let needsRender = true;
+  let loopRunning = false;
+  let calibrating = CALIBRATION_FRAMES;
+  let lastMs = performance.now();
   let currentVm: SceneViewModel = initial;
   let occupiedSeats = new Set<string>();
   let lastPlantStage: number | null = null;
+  let lastHasFlower = false;
+  let lastFruits = 0;
+  let lastBooks = -1;
+  let lastAvatarKey = '';
+  let lastGoalText: string | null = null;
+  let lastHour = -1;
+  let lastRaining = false;
+  let lastTheme: RoomTheme | null = null;
 
   const tags = new Map<string, TagRefs>();
   const labelVec = new THREE.Vector3();
@@ -125,8 +153,6 @@ export function createClassroomScene(
     const status = h('span', { class: 'seat-tag__status' });
     const time = h('span', { class: 'seat-tag__time' });
     const name = h('span', { class: 'seat-tag__name' }, peer.name);
-    // 연습 친구는 이름 자체가 "연습 친구 N"이라 3D 말풍선에서는 이름만 표시하고,
-    // 2D 카드에는 '연습 친구' 배지를 함께 붙인다(공간이 넉넉한 곳).
     const badge = h('span', { class: 'seat-tag__badge' }, peer.isMe ? '나' : '');
     if (!peer.isMe) badge.hidden = true;
     const root = h(
@@ -136,7 +162,7 @@ export function createClassroomScene(
       h('span', { class: 'seat-tag__meta' }, status, time),
     );
     overlay.append(root);
-    const refs: TagRefs = {
+    return {
       root,
       iconWrap,
       status,
@@ -146,7 +172,6 @@ export function createClassroomScene(
       lastTime: '',
       lastClass: '',
     };
-    return refs;
   }
 
   function paintTag(refs: TagRefs, peer: ScenePeer) {
@@ -197,6 +222,7 @@ export function createClassroomScene(
   }
 
   function updateLabelPositions() {
+    cameraCtl.apply(camera);
     camera.updateMatrixWorld();
     for (const [seatId, refs] of tags) {
       const anchor = seatLabelAnchor(seatId);
@@ -212,6 +238,19 @@ export function createClassroomScene(
     }
   }
 
+  // --- 렌더 요청과 루프 ---
+  function ensureLoop() {
+    if (disposed || loopRunning || document.hidden) return;
+    loopRunning = true;
+    lastMs = performance.now();
+    renderer.setAnimationLoop(frame);
+  }
+
+  function requestRender() {
+    needsRender = true;
+    ensureLoop();
+  }
+
   function resize() {
     width = Math.max(1, container.clientWidth);
     height = Math.max(1, container.clientHeight);
@@ -220,6 +259,7 @@ export function createClassroomScene(
     camera.updateProjectionMatrix();
     cameraCtl.setAspect(camera.aspect);
     labelsDirty = true;
+    requestRender();
   }
 
   // --- 좌석 클릭(레이캐스트)과 카메라 조작 ---
@@ -294,6 +334,7 @@ export function createClassroomScene(
           cameraCtl.rotateDrag(event.clientX - dragLast.x, event.clientY - dragLast.y);
           dragLast = { x: event.clientX, y: event.clientY };
           labelsDirty = true;
+          requestRender();
         }
       } else if (pointers.size === 2) {
         const list = [...pointers.values()];
@@ -301,6 +342,7 @@ export function createClassroomScene(
           const dist = distance(list[0], list[1]);
           cameraCtl.setZoom(pinchStartZoom * (dist / pinchStartDist), currentVm.reducedMotion);
           labelsDirty = true;
+          requestRender();
         }
       }
     },
@@ -342,6 +384,7 @@ export function createClassroomScene(
       event.preventDefault();
       cameraCtl.zoomBy(Math.exp(-event.deltaY * 0.0012), currentVm.reducedMotion);
       labelsDirty = true;
+      requestRender();
     },
     { passive: false, signal },
   );
@@ -358,44 +401,67 @@ export function createClassroomScene(
       else return;
       event.preventDefault();
       labelsDirty = true;
+      requestRender();
     },
     { signal },
   );
 
-  // --- 렌더 루프와 품질 자동 하향 ---
-  let lastMs = performance.now();
+  // --- 프레임 루프: 그릴 것이 있을 때만 렌더 ---
   function frame(ms: number) {
     if (disposed) return;
     const dtMs = ms - lastMs;
     lastMs = ms;
     const dt = Math.min(0.1, Math.max(0, dtMs / 1000));
-    if (cameraCtl.update(dt)) labelsDirty = true;
-    avatars.update(dt);
-    cameraCtl.apply(camera);
-    renderer.render(scene, camera);
-    if (labelsDirty) {
-      updateLabelPositions();
-      labelsDirty = false;
-    }
-    const decision = governor.recordFrame(dtMs);
-    if (decision.changed) {
-      renderer.setPixelRatio(decision.dpr);
-      renderer.setSize(width, height, false);
-      labelsDirty = true;
-    }
-    if (decision.suggest2d) callbacks.onSuggest2d();
-  }
+    let keepGoing = false;
 
-  function startLoop() {
-    lastMs = performance.now();
-    governor.resetSample();
-    renderer.setAnimationLoop(frame);
+    if (calibrating > 0) {
+      needsRender = true;
+      keepGoing = true;
+    }
+    if (cameraCtl.update(dt)) {
+      labelsDirty = true;
+      needsRender = true;
+      keepGoing = true;
+    }
+    if (avatars.update(dt)) {
+      needsRender = true;
+      keepGoing = true;
+    }
+    if (needsRender) {
+      cameraCtl.apply(camera);
+      renderer.render(scene, camera);
+      if (labelsDirty) {
+        updateLabelPositions();
+        labelsDirty = false;
+      }
+      needsRender = false;
+      const decision = governor.recordFrame(dtMs);
+      if (decision.changed) {
+        renderer.setPixelRatio(decision.dpr);
+        renderer.setSize(width, height, false);
+        labelsDirty = true;
+        needsRender = true;
+        keepGoing = true;
+      }
+      if (decision.suggest2d) callbacks.onSuggest2d();
+    }
+    if (calibrating > 0) calibrating -= 1;
+    if (!keepGoing) {
+      renderer.setAnimationLoop(null);
+      loopRunning = false;
+    }
   }
 
   function onVisibility() {
     if (disposed) return;
-    if (document.hidden) renderer.setAnimationLoop(null);
-    else startLoop();
+    if (document.hidden) {
+      renderer.setAnimationLoop(null);
+      loopRunning = false;
+    } else {
+      governor.resetSample();
+      needsRender = true;
+      ensureLoop();
+    }
   }
   document.addEventListener('visibilitychange', onVisibility, { signal });
 
@@ -404,6 +470,8 @@ export function createClassroomScene(
     (event) => {
       event.preventDefault();
       if (disposed) return;
+      renderer.setAnimationLoop(null);
+      loopRunning = false;
       callbacks.onContextLost();
     },
     { signal },
@@ -413,23 +481,78 @@ export function createClassroomScene(
   observer.observe(container);
   resize();
 
-  // 첫 상태 반영
   function update(vm: SceneViewModel) {
+    let geometryChanged = false;
     currentVm = vm;
+
+    // 테마·분위기·칠판
+    if (lastTheme !== vm.roomTheme) {
+      lastTheme = vm.roomTheme;
+      room.setTheme(vm.roomTheme);
+      geometryChanged = true;
+    }
+    if (lastHour !== vm.hour || lastRaining !== vm.raining) {
+      lastHour = vm.hour;
+      lastRaining = vm.raining;
+      room.setAmbience({ hour: vm.hour, raining: vm.raining });
+      geometryChanged = true;
+    }
+    if (lastGoalText !== vm.goalText) {
+      lastGoalText = vm.goalText;
+      room.setGoalText(vm.goalText);
+      geometryChanged = true;
+    }
+
+    // 아바타
     occupiedSeats = new Set(vm.peers.map((peer) => peer.seatId));
-    avatars.setAvatars(
-      vm.peers.map((peer) => ({
-        seatId: peer.seatId,
-        color: peer.isMe ? vm.avatarColor : peer.avatarColor,
-        isMe: peer.isMe,
-      })),
-    );
-    avatars.setMySeat(vm.mySeatId, vm.lampColor);
-    const animate = !vm.reducedMotion && lastPlantStage !== null && vm.plantStage > lastPlantStage;
-    avatars.setPlant(vm.plantStage, vm.hasFlower, animate);
-    lastPlantStage = vm.plantStage;
+    const specs: AvatarSpec[] = vm.peers.map((peer) => ({
+      seatId: peer.seatId,
+      color: peer.isMe ? vm.avatarColor : peer.avatarColor,
+      isMe: peer.isMe,
+      accessory: peer.isMe ? vm.accessory : (peer.accessory ?? 0),
+    }));
+    const avatarKey = `${JSON.stringify(specs)}|${vm.mySeatId ?? ''}|${vm.lampColor}`;
+    if (avatarKey !== lastAvatarKey) {
+      lastAvatarKey = avatarKey;
+      avatars.setAvatars(specs);
+      avatars.setMySeat(vm.mySeatId, vm.lampColor);
+      geometryChanged = true;
+    }
+
+    // 화분·열매·책
+    const animatePlant =
+      !vm.reducedMotion &&
+      lastPlantStage !== null &&
+      (vm.plantStage > lastPlantStage ||
+        (vm.hasFlower && !lastHasFlower) ||
+        vm.fruits > lastFruits);
+    if (
+      lastPlantStage === null ||
+      vm.plantStage !== lastPlantStage ||
+      vm.hasFlower !== lastHasFlower ||
+      vm.fruits !== lastFruits
+    ) {
+      avatars.setPlant(vm.plantStage, vm.hasFlower, vm.fruits, animatePlant);
+      lastPlantStage = vm.plantStage;
+      lastHasFlower = vm.hasFlower;
+      lastFruits = vm.fruits;
+      geometryChanged = true;
+    }
+    if (vm.books !== lastBooks) {
+      lastBooks = vm.books;
+      avatars.setBooks(vm.books);
+      geometryChanged = true;
+    }
+
     updateTags(vm);
     labelsDirty = true;
+
+    if (geometryChanged) {
+      requestRender();
+    } else {
+      updateLabelPositions();
+      labelsDirty = false;
+    }
   }
 
   update(initial);
@@ -439,24 +562,37 @@ export function createClassroomScene(
     (window as unknown as { __mogaksilScene?: unknown }).__mogaksilScene = {
       camera: () => cameraCtl.values,
       dpr: () => governor.dpr,
+      lowEnd,
     };
   }
-  if (!document.hidden) startLoop();
-  else renderer.render(scene, camera);
+  // 첫 프레임을 바로 그려 라벨 위치를 맞춘 뒤 보정 루프를 시작한다
+  cameraCtl.apply(camera);
+  renderer.render(scene, camera);
+  updateLabelPositions();
+  labelsDirty = false;
+  needsRender = false;
+  if (!document.hidden) ensureLoop();
 
   return {
     update,
     rotateBy(yawDeltaDeg) {
       cameraCtl.rotateBy(yawDeltaDeg, 0, currentVm.reducedMotion);
       labelsDirty = true;
+      requestRender();
     },
     zoomBy(factor) {
       cameraCtl.zoomBy(factor, currentVm.reducedMotion);
       labelsDirty = true;
+      requestRender();
     },
     resetView() {
       cameraCtl.reset(currentVm.reducedMotion);
       labelsDirty = true;
+      requestRender();
+    },
+    cheer() {
+      avatars.startCheer();
+      requestRender();
     },
     dispose() {
       if (disposed) return;
