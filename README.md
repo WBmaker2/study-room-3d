@@ -71,7 +71,7 @@ npx playwright install chromium   # 최초 1회
 npm run e2e            # Playwright E2E 20개 (빌드 + preview 자동 기동)
 npm run size           # 전송 예산 검사 (dist/ 필요)
 
-# Phase 2 Firebase 방 검증 (에뮬레이터: Java 21 + firebase-tools 필요)
+# Phase 2 Firebase 방 검증 (에뮬레이터: Java 21+·firebase-tools 15.38.1 권장, 최신 도구는 Java 25+ 필요)
 npm run dev:emulator   # .env.emulator 설정으로 개발 서버 (auth 9099·database 9000)
 npm run test:rules     # RTDB 보안 규칙 테스트 41개 (에뮬레이터 자동 기동)
 npm run e2e:rooms      # 두 브라우저로 방 생성·입장·반응·잠금·닫기 (에뮬레이터)

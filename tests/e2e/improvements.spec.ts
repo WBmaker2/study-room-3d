@@ -271,6 +271,8 @@ test.describe('모각실 v2 — 백업·기록 코드', () => {
 
 test.describe('모각실 v2 — 테마·접근성 설정', () => {
   test('저조도·고대비·큰 글자를 저장하면 html 속성에 반영되고 axe 위반이 없다', async ({ page }) => {
+    // 테마를 바꾸는 순간의 색 전환 중간값이 axe 검사에 잡히지 않도록 모션 줄이기로 전환을 끈다
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     await enter2d(page);
     await page.getByRole('button', { name: '설정 열기' }).click();
     const settings = page.locator('dialog.modal--settings');
@@ -287,8 +289,8 @@ test.describe('모각실 v2 — 테마·접근성 설정', () => {
     const zoom = await page.evaluate(() => getComputedStyle(document.documentElement).zoom);
     expect(zoom).toBe('1.12');
 
-    // 테마 전환 트랜지션이 끝난 뒤 검사한다
-    await page.waitForTimeout(500);
+    // 테마 전환 뒤 검사한다
+    await page.waitForTimeout(200);
     const darkResults = await new AxeBuilder({ page }).analyze();
     expect(darkResults.violations).toEqual([]);
 
