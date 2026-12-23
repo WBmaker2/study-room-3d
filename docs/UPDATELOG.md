@@ -19,3 +19,9 @@
   - 익명 인증·App Check·Realtime Database·Cloud Functions(방 생성·닫기·만료 정리) 구성을 정리하고, 설계·구현 계획의 Supabase 방 계획을 Firebase 기준으로 바꿨습니다.
   - 좌석은 Realtime Database 트랜잭션으로 먼저 도착한 사람이 가지며, 탭을 닫으면 접속과 좌석이 자동으로 정리되도록 계획했습니다.
   - 구현은 F1~F6 단계(약 3.5~4.5일)로 나누고, 보안 규칙 테스트·에뮬레이터 E2E·비용 알림 계획을 함께 적었습니다.
+- 모각실을 GitHub 저장소(`WBmaker2/study-room-3d`)에 올리고 GitHub Pages로 배포했습니다.
+  - 저장소: https://github.com/WBmaker2/study-room-3d
+  - 배포 주소: https://wbmaker2.github.io/study-room-3d/
+  - `main` 브랜치에 푸시하면 단위 테스트 → 빌드 → 전송 예산 검사를 거쳐 Pages로 자동 배포됩니다.
+  - 배포 후 하위 경로에서 PWA 매니페스트 주소가 중복·오류로 연결되던 문제를 찾아 고쳤고, 배포된 주소에서 3D 교실·서비스 워커·오프라인 다시 열기·업데이트 내역을 확인했습니다.
+  - README에 배포 주소·저장소·Firebase 백엔드 계획 링크를 추가했습니다.

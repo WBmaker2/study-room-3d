@@ -547,6 +547,8 @@ npm run typecheck && npm run test && npm run build && npm run size && npm run e2
 - **2D 전환 제안은 모달이 아니라 비모달 토스트**로 띄운다. 집중 중 타이머를 가로막지 않기 위해서다(§11.4의 "안내" 요구는 유지).
 - **가상 친구 순환 방향**은 `25분 집중 → 5분 휴식 → 20분 집중`으로 확정했다(D7).
 - **품질 자동 하향**은 Phase 3까지 미루지 않고 씬 모듈에 함께 구현했다.
+- **Phase 2 백엔드는 Supabase 대신 Firebase**로 결정했다(2026-12-23). 익명 인증·App Check·Realtime Database·Cloud Functions 구성을 [`FIREBASE_BACKEND_PLAN.md`](./FIREBASE_BACKEND_PLAN.md)에 정리했고, 방 생성·닫기·만료 정리는 Cloud Functions, 좌석 선점은 RTDB 트랜잭션으로 바꿨다.
+- **배포**는 GitHub Pages(`https://wbmaker2.github.io/study-room-3d/`)에서 동작하며, 하위 경로 빌드에서 PWA 매니페스트 링크가 중복되지 않도록 정적 링크를 제거했다.
 - **미리보기 포트**는 다른 프로젝트와 겹치지 않도록 `4180`을 쓴다(`npm run preview`, Playwright `baseURL`).
 - `scene/scene.ts` 외의 `scene/*.ts`도 `three`를 import한다(동적 import 경계는 `scene/scene.ts` 하나).
 

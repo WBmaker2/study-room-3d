@@ -3,6 +3,8 @@
 3D 교실에 아바타로 앉아 타이머로 공부하고, 함께 있는 연습 친구와 집중 시간을 조용히 쌓는 정적 웹 앱(PWA)입니다.
 가입·계정·서버가 필요 없고, 모든 기록은 이 브라우저(`localStorage`)에만 저장됩니다.
 
+- **배포 주소**: <https://wbmaker2.github.io/study-room-3d/>
+- **저장소**: <https://github.com/WBmaker2/study-room-3d>
 - 설계 문서: [`docs/design/study-room-3d.md`](docs/design/study-room-3d.md)
 - 구현 계획: [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md)
 - Firebase 백엔드 계획(Phase 2): [`docs/FIREBASE_BACKEND_PLAN.md`](docs/FIREBASE_BACKEND_PLAN.md)
@@ -124,10 +126,9 @@ python3 scripts/gen_sounds.py   # public/sounds/*.mp3 (numpy + ffmpeg)
 
 ## 배포 (GitHub Pages)
 
-1. 저장소를 GitHub에 만들고 `main` 브랜치에 푸시합니다.
-2. 저장소 **Settings → Pages → Build and deployment**를 **GitHub Actions**로 설정합니다.
-3. `.github/workflows/deploy.yml`이 `BASE_PATH=/<저장소명>/`으로 빌드해 Pages에 배포합니다.
-4. 로컬에서 하위 경로 빌드를 확인하려면:
+- 운영 배포: <https://wbmaker2.github.io/study-room-3d/> (GitHub Actions `Deploy to GitHub Pages`가 `main` 푸시마다 테스트 → 빌드 → 예산 검사 → 배포)
+- 변경 사항을 `main`에 푸시하면 `.github/workflows/deploy.yml`이 `BASE_PATH=/<저장소명>/`으로 빌드해 Pages에 배포합니다.
+- 로컬에서 하위 경로 빌드를 확인하려면:
 
 ```bash
 BASE_PATH=/study-room-3d/ npm run build && npm run preview
