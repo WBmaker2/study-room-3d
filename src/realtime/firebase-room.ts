@@ -204,9 +204,9 @@ export async function createFirebaseRoomService(config: FirebaseWebConfig): Prom
     }
   };
 
-  const leaveActive = async (): Promise<void> => {
+  const detachActive = (): ActiveRoom | null => {
     const room = active;
-    if (!room) return;
+    if (!room) return null;
     active = null;
     for (const timer of room.timers) clearInterval(timer);
     for (const unsub of room.unsubs) {
@@ -216,12 +216,24 @@ export async function createFirebaseRoomService(config: FirebaseWebConfig): Prom
         // 이미 해지됨
       }
     }
+    return room;
+  };
+
+  /**
+   * 리스너를 떼고 내 접속·좌석을 DB에서 지운다.
+   * skipDelete: 방 루트가 곧 사라지는 경우(호스트가 닫기·원격으로 닫힘)에는 이미 없어진
+   * 경로에 삭제를 시도하지 않아 권한 경고를 남기지 않는다.
+   */
+  const leaveActive = async (opts: { skipDelete?: boolean } = {}): Promise<void> => {
+    const room = detachActive();
+    if (!room) return;
     try {
       await onDisconnect(presenceRef(room.hash, uid)).cancel();
       await onDisconnect(seatRef(room.hash, room.seatId)).cancel();
     } catch {
       // 오프라인이면 이미 끊겼을 수 있다
     }
+    if (opts.skipDelete) return;
     await remove(presenceRef(room.hash, uid)).catch(() => undefined);
     await remove(seatRef(room.hash, room.seatId)).catch(() => undefined);
   };
@@ -421,8 +433,8 @@ export async function createFirebaseRoomService(config: FirebaseWebConfig): Prom
       }
     },
 
-    async leaveRoom(): Promise<void> {
-      await leaveActive();
+    async leaveRoom(options?: { remote?: boolean }): Promise<void> {
+      await leaveActive({ skipDelete: options?.remote === true });
     },
 
     async updatePresence(me: PresenceDraft): Promise<void> {
@@ -454,12 +466,10 @@ export async function createFirebaseRoomService(config: FirebaseWebConfig): Prom
     async closeRoom(): Promise<void> {
       const room = active;
       if (!room) return;
+      // 방 루트를 지우면 내 presence·seat 삭제는 규칙상 거부되므로 먼저 리스너만 떼고 루트째 지운다.
+      await leaveActive({ skipDelete: true });
       await remove(indexRef(room.hash)).catch(() => undefined);
-      try {
-        await remove(roomRoot(room.hash));
-      } finally {
-        await leaveActive();
-      }
+      await remove(roomRoot(room.hash));
     },
 
     async cleanupExpired(): Promise<void> {

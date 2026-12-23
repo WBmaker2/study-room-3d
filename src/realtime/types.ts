@@ -62,7 +62,7 @@ export type RoomService = {
   readonly uid: string;
   createRoom(name: string, me: PresenceDraft): Promise<CreateResult>;
   joinRoom(code: string, me: PresenceDraft, events: RoomEvents): Promise<JoinResult>;
-  leaveRoom(): Promise<void>;
+  leaveRoom(options?: { remote?: boolean }): Promise<void>;
   updatePresence(me: PresenceDraft): Promise<void>;
   sendReaction(kind: ReactionKind): Promise<void>;
   setLocked(locked: boolean): Promise<void>;

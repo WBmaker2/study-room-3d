@@ -195,7 +195,8 @@ async function handleRemoteClose(session: ActiveSession): Promise<void> {
   if (activeSession !== session) return;
   clearSessionLocal('방이 닫혀서 혼자 모드로 이어서 공부해요.');
   try {
-    await service?.leaveRoom();
+    // 방 루트가 이미 지워졌으므로 내 접속·좌석 삭제는 시도하지 않고 리스너만 뗀다
+    await service?.leaveRoom({ remote: true });
   } catch {
     // 이미 정리됨
   }
