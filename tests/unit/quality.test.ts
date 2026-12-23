@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { createQualityGovernor } from '../../src/scene/quality';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createQualityGovernor, detectLowEndDevice } from '../../src/scene/quality';
 
 function feed(governor: ReturnType<typeof createQualityGovernor>, frameMs: number, count: number) {
   let last = { dpr: governor.dpr, changed: false, suggest2d: false };
@@ -94,8 +94,39 @@ describe('quality: 자동 품질 하향', () => {
     expect(feed(g, 35, 60).suggest2d).toBe(true);
   });
 
-  it('Node 환경에서는 저사양 추정이 false다', async () => {
-    const { detectLowEndDevice } = await import('../../src/scene/quality');
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('navigator가 없는 환경에서는 저사양 추정이 false다', () => {
+    vi.stubGlobal('navigator', undefined);
+    expect(detectLowEndDevice()).toBe(false);
+  });
+
+  it('코어·메모리·세이브데이터·느린 연결 힌트로 저사양을 추정한다', () => {
+    vi.stubGlobal('navigator', { hardwareConcurrency: 8, deviceMemory: 8 });
+    expect(detectLowEndDevice()).toBe(false);
+    vi.stubGlobal('navigator', { hardwareConcurrency: 4, deviceMemory: 8 });
+    expect(detectLowEndDevice()).toBe(true);
+    vi.stubGlobal('navigator', { hardwareConcurrency: 8, deviceMemory: 2 });
+    expect(detectLowEndDevice()).toBe(true);
+    vi.stubGlobal('navigator', {
+      hardwareConcurrency: 8,
+      deviceMemory: 8,
+      connection: { saveData: true },
+    });
+    expect(detectLowEndDevice()).toBe(true);
+    vi.stubGlobal('navigator', {
+      hardwareConcurrency: 8,
+      deviceMemory: 8,
+      connection: { effectiveType: '2g' },
+    });
+    expect(detectLowEndDevice()).toBe(true);
+    vi.stubGlobal('navigator', {
+      hardwareConcurrency: 8,
+      deviceMemory: 8,
+      connection: { effectiveType: '4g' },
+    });
     expect(detectLowEndDevice()).toBe(false);
   });
 });

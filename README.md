@@ -66,7 +66,7 @@ npm run preview        # 빌드 결과 미리보기 (http://127.0.0.1:4180)
 
 ```bash
 npm run typecheck      # TypeScript 검사
-npm run test           # Vitest 단위 테스트 (14개 파일, 145개)
+npm run test           # Vitest 단위 테스트 (14개 파일, 146개)
 npx playwright install chromium   # 최초 1회
 npm run e2e            # Playwright E2E 20개 (빌드 + preview 자동 기동)
 npm run size           # 전송 예산 검사 (dist/ 필요)
@@ -121,7 +121,7 @@ study-room-3d/
 │   │                          # settings, update-log, dialogs, toast, dom, icons
 │   └── styles/main.css        # Organic 테마 토큰·반응형·모션 줄이기
 ├── tests/
-│   ├── unit/                  # Vitest 14개 파일 145개
+│   ├── unit/                  # Vitest 14개 파일 146개
 │   ├── e2e/                   # Playwright 20개 (study-room·improvements)
 │   └── rooms/                 # 에뮬레이터 방 E2E 2개
 ├── docs/                      # 설계·구현·v2·Firebase 계획·업데이트 내역
