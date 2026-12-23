@@ -11,15 +11,22 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "e2e": "playwright test",
-    "size": "node scripts/check-budget.mjs"
+    "size": "node scripts/check-budget.mjs",
+    "test:rules": "firebase emulators:exec --only auth,database --project demo-mogaksil \"node scripts/test-room-rules.mjs\"",
+    "dev:emulator": "vite --mode emulator",
+    "build:emulator": "tsc --noEmit && vite build --mode emulator",
+    "e2e:rooms": "firebase emulators:exec --only auth,database --project demo-mogaksil \"playwright test -c playwright.room.config.ts\""
   },
   "dependencies": {
+    "firebase": "^13.5.1",
+    "qrcode": "^1.5.4",
     "three": "^0.188.0"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.11.0",
     "@playwright/test": "^1.66.1",
     "@types/node": "^24.0.0",
+    "@types/qrcode": "^1.5.6",
     "@types/three": "^0.188.0",
     "typescript": "^7.1.2",
     "vite": "^8.4.5",

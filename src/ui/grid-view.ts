@@ -8,6 +8,7 @@ import type { IconName } from './icons';
 export type GridViewHandle = {
   render(now?: number): void;
   tick(now?: number): void;
+  showReaction(seatId: string, text: string): void;
   destroy(): void;
 };
 
@@ -55,6 +56,7 @@ export function mountGridView(container: HTMLElement, controller: AppController)
   container.replaceChildren(view);
 
   const cards = new Map<string, CardRefs>();
+  const bubbleTimers = new Map<string, ReturnType<typeof setTimeout>>();
   let destroyed = false;
 
   function buildCard(seatId: string, occupant: SeatOccupant | undefined, isSeated: boolean): CardRefs {
@@ -150,8 +152,24 @@ export function mountGridView(container: HTMLElement, controller: AppController)
   return {
     render,
     tick,
+    showReaction(seatId, text) {
+      const refs = cards.get(seatId);
+      if (!refs) return;
+      const previous = bubbleTimers.get(seatId);
+      if (previous !== undefined) clearTimeout(previous);
+      refs.root.querySelector('.seat-card__bubble')?.remove();
+      const bubble = h('span', { class: 'seat-card__bubble' }, text);
+      refs.root.append(bubble);
+      const timer = setTimeout(() => {
+        bubble.remove();
+        bubbleTimers.delete(seatId);
+      }, 3000);
+      bubbleTimers.set(seatId, timer);
+    },
     destroy() {
       destroyed = true;
+      for (const timer of bubbleTimers.values()) clearTimeout(timer);
+      bubbleTimers.clear();
       container.replaceChildren();
     },
   };

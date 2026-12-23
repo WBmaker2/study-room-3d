@@ -52,6 +52,7 @@ export type SceneHandle = {
   zoomBy(factor: number): void;
   resetView(): void;
   cheer(): void;
+  showReaction(seatId: string, text: string): void;
   dispose(): void;
 };
 
@@ -147,6 +148,7 @@ export function createClassroomScene(
 
   const tags = new Map<string, TagRefs>();
   const labelVec = new THREE.Vector3();
+  const bubbleTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
   function createTag(peer: ScenePeer): TagRefs {
     const iconWrap = h('span', { class: 'seat-tag__icon' });
@@ -594,9 +596,25 @@ export function createClassroomScene(
       avatars.startCheer();
       requestRender();
     },
+    showReaction(seatId, text) {
+      const refs = tags.get(seatId);
+      if (!refs) return;
+      const previous = bubbleTimers.get(seatId);
+      if (previous !== undefined) clearTimeout(previous);
+      refs.root.querySelector('.seat-bubble')?.remove();
+      const bubble = h('span', { class: 'seat-bubble' }, text);
+      refs.root.append(bubble);
+      const timer = setTimeout(() => {
+        bubble.remove();
+        bubbleTimers.delete(seatId);
+      }, 3000);
+      bubbleTimers.set(seatId, timer);
+    },
     dispose() {
       if (disposed) return;
       disposed = true;
+      for (const timer of bubbleTimers.values()) clearTimeout(timer);
+      bubbleTimers.clear();
       ac.abort();
       observer.disconnect();
       renderer.setAnimationLoop(null);

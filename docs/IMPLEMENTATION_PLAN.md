@@ -538,7 +538,7 @@ npm run typecheck && npm run test && npm run build && npm run size && npm run e2
 | --- | --- | --- |
 | Phase 0 스캐폴드·3D 프로토타입 | 완료 | Vite 8 + TypeScript 7 + Three.js, 24책상 교실·아바타·제한 카메라 |
 | Phase 1 오프라인 MVP | 완료 | 온보딩, 3D/2D, 타이머·복구, 기록·성장, 연습 친구, 사운드, PWA |
-| Phase 2 실시간 확장 | 계획 완료(미착수) | 백엔드는 Firebase로 결정 — 상세 계획 [`FIREBASE_BACKEND_PLAN.md`](./FIREBASE_BACKEND_PLAN.md), 구현은 F1~F6 |
+| Phase 2 실시간 확장 | 완료(1차) | Firebase 익명 인증·RTDB 규칙 기반으로 구현(Cloud Functions·App Check는 Phase 2.1 강화). 규칙 테스트 41개·방 E2E 2개 통과, 운영 프로젝트 `mogaksil-study-room`에 배포 |
 | Phase 3 품질·접근성 | 완료 | 품질 거버너, axe 위반 0, 320px·200% 확대 대응, 키보드 흐름 검증 |
 | Phase 3 배포 | 완료 | GitHub 저장소 생성·푸시·GitHub Actions Pages 배포 |
 
@@ -547,7 +547,7 @@ npm run typecheck && npm run test && npm run build && npm run size && npm run e2
 - **2D 전환 제안은 모달이 아니라 비모달 토스트**로 띄운다. 집중 중 타이머를 가로막지 않기 위해서다(§11.4의 "안내" 요구는 유지).
 - **가상 친구 순환 방향**은 `25분 집중 → 5분 휴식 → 20분 집중`으로 확정했다(D7).
 - **품질 자동 하향**은 Phase 3까지 미루지 않고 씬 모듈에 함께 구현했다.
-- **Phase 2 백엔드는 Supabase 대신 Firebase**로 결정했다(2026-12-23). 익명 인증·App Check·Realtime Database·Cloud Functions 구성을 [`FIREBASE_BACKEND_PLAN.md`](./FIREBASE_BACKEND_PLAN.md)에 정리했고, 방 생성·닫기·만료 정리는 Cloud Functions, 좌석 선점은 RTDB 트랜잭션으로 바꿨다.
+- **Phase 2 백엔드는 Supabase 대신 Firebase**로 구현했다(2026-12-24). 익명 인증·Realtime Database·RTDB 보안 규칙으로 무료 Spark에서 동작하게 했고(방 생성·좌석 선점·presence·반응·교사 화면·자동 정리), Cloud Functions·App Check는 Phase 2.1 강화로 남겼다. 상세: [`FIREBASE_BACKEND_PLAN.md`](./FIREBASE_BACKEND_PLAN.md).
 - **배포**는 GitHub Pages(`https://wbmaker2.github.io/study-room-3d/`)에서 동작하며, 하위 경로 빌드에서 PWA 매니페스트 링크가 중복되지 않도록 정적 링크를 제거했다.
 - **미리보기 포트**는 다른 프로젝트와 겹치지 않도록 `4180`을 쓴다(`npm run preview`, Playwright `baseURL`).
 - `scene/scene.ts` 외의 `scene/*.ts`도 `three`를 import한다(동적 import 경계는 `scene/scene.ts` 하나).

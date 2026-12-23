@@ -4,6 +4,8 @@ import { createDialog, mountDialog } from './dialogs';
 import { h, icon } from './dom';
 import { openGoalDialog } from './goal-dialog';
 import { openProjectorDialog } from './projector';
+import { openHostDialog } from './host-dialog';
+import { openRoomDialog } from './room-dialogs';
 import { openSeatDialog } from './seat-dialog';
 import { openSettingsDialog } from './settings';
 import { openStatsDialog } from './stats';
@@ -89,6 +91,22 @@ function buildCommands(controller: AppController): Command[] {
       keywords: 'goal 목표 칠판',
       run: () => openGoalDialog(controller),
     },
+    {
+      id: 'room',
+      label: state.room ? '방 상태 보기' : '함께 공부할 방 만들기·입장',
+      keywords: 'room 방 코드 함께 실시간 초대',
+      run: () => openRoomDialog(controller),
+    },
+    ...(state.room && state.room.meta.hostUid === state.room.myUid
+      ? [
+          {
+            id: 'host',
+            label: '교사(방장) 화면 열기',
+            keywords: 'host 교사 방장 코드 QR',
+            run: () => openHostDialog(controller),
+          },
+        ]
+      : []),
     {
       id: 'seat',
       label: '자리 바꾸기',

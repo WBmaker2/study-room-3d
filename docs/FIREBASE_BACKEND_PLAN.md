@@ -12,6 +12,10 @@
 
 ---
 
+> **구현 현황 (2026-12-24)**: 이 계획의 1차 구현은 Cloud Functions·App Check 없이 **Realtime Database 보안 규칙 + 클라이언트 정리**로 완료했다(무료 Spark 호환). 방 생성은 클라이언트가 무작위 6자리 코드의 SHA-256 해시 키에 `meta`를 쓰고 `roomIndex`에 시각만 남기며, 방 닫기는 호스트·만료 방 정리는 접속 중인 클라이언트가 `roomIndex`를 보고 수행한다. 아래 Functions·App Check 설명은 Phase 2.1 선택 강화 계획으로 남긴다. 구현 파일: `database.rules.json`, `src/realtime/*`, `src/app/room.ts`, `src/ui/room-dialogs.ts`, `src/ui/host-dialog.ts`. 검증: 규칙 테스트 41개, 방 E2E 2개(에뮬레이터). 운영 프로젝트 `mogaksil-study-room`에 규칙과 익명 인증을 배포했다.
+
+---
+
 ## 1. 요약
 
 - **Firebase 프로젝트 1개**에 `Anonymous Auth` + `App Check` + `Realtime Database` + `Cloud Functions`(호출형·예약형)를 조합한다.

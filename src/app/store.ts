@@ -1,4 +1,5 @@
 import type { ActiveTimer, Garden, Goal, Profile, Session, TimerSettings } from '../domain/types';
+import type { RoomUiState } from '../realtime/types';
 import { DEFAULT_SETTINGS } from '../domain/types';
 import type { BootstrapResult, Recovery } from './bootstrap';
 
@@ -24,6 +25,7 @@ export type AppState = {
   active: ActiveTimer | null;
   garden: Garden;
   goal: Goal | null;
+  room: RoomUiState | null;
   screen: 'onboarding' | 'classroom';
   storagePersistent: boolean;
   recovery: Recovery;
@@ -40,6 +42,7 @@ export function createInitialState(boot: BootstrapResult): AppState {
     active: boot.active,
     garden: boot.garden,
     goal: boot.goal,
+    room: null,
     screen: boot.profile ? 'classroom' : 'onboarding',
     storagePersistent: boot.storagePersistent,
     recovery: boot.recovery,
@@ -57,6 +60,7 @@ export function emptyState(): AppState {
     active: null,
     garden: { totalFocusMin: 0, blocksCompleted: 0 },
     goal: null,
+    room: null,
     screen: 'onboarding',
     storagePersistent: true,
     recovery: null,

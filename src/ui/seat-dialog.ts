@@ -8,6 +8,31 @@ import { h, icon, iconLabel } from './dom';
 export function openSeatDialog(controller: AppController): void {
   const state = controller.store.getState();
   if (!state.profile) return;
+
+  if (state.room) {
+    const blocked = createDialog('modal--seat');
+    blocked.setAttribute('aria-labelledby', 'seat-title');
+    const okBtn = h('button', { type: 'button', class: 'btn btn--primary' }, iconLabel('check', '알겠어요'));
+    okBtn.addEventListener('click', () => blocked.close());
+    blocked.append(
+      h(
+        'div',
+        { class: 'modal__header' },
+        h('div', { class: 'modal__eyebrow' }, icon('chair'), h('span', {}, '자리 바꾸기')),
+        h('h2', { id: 'seat-title' }, '방에 있는 동안에는 자리를 바꿀 수 없어요'),
+        h(
+          'p',
+          { class: 'modal__subtitle' },
+          '같은 방 친구들과 자리가 겹치지 않도록, 방에서 나간 뒤 빈 자리로 옮겨 주세요.',
+        ),
+      ),
+      h('div', { class: 'modal__footer modal__footer--center' }, okBtn),
+    );
+    mountDialog(blocked);
+    okBtn.focus();
+    return;
+  }
+
   const occupants = buildSeatOccupants(state, Date.now());
 
   const dialog = createDialog('modal--seat');

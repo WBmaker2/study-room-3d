@@ -47,8 +47,10 @@ export function buildVirtualPeers(
   now: number,
   mySeatId: string | null,
   occupiedSeats: Iterable<string> = [],
+  count: number = VIRTUAL_PEER_COUNT,
 ): Peer[] {
-  const seats = pickVirtualSeatIds(localDate(now), mySeatId, occupiedSeats, VIRTUAL_PEER_COUNT);
+  const total = Math.max(0, Math.min(VIRTUAL_PEER_COUNT, Math.floor(count)));
+  const seats = pickVirtualSeatIds(localDate(now), mySeatId, occupiedSeats, total);
   return seats.map((seatId, index) => {
     const state = peerStateAt(PEER_OFFSETS[index] ?? 0, now);
     return {

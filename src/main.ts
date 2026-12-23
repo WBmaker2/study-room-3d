@@ -2,6 +2,7 @@ import './styles/main.css';
 import { registerSW } from 'virtual:pwa-register';
 import { bootstrap } from './app/bootstrap';
 import { createController, type AppController } from './app/controller';
+import { roomManager } from './app/room';
 import { installDiagnostics } from './app/diagnostics';
 import { showCompletionNotification } from './app/notify';
 import { createKeyValueStore, type StorageLike } from './app/storage';
@@ -119,6 +120,7 @@ renderScreen();
 setupWakeLock(controller.store);
 initGlobalShortcuts(controller);
 setupInstallPrompt();
+roomManager.init(controller);
 
 // ---------- 첫 사용자 동작에서 오디오 잠금 해제 + 저장된 배경음 시작 ----------
 function startSavedSound(): void {

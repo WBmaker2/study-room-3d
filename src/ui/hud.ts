@@ -1,11 +1,13 @@
 import type { AppController } from '../app/controller';
 import { currentGoal } from '../app/controller';
+import { roomManager } from '../app/room';
 import { SOUND_OPTIONS } from '../audio/sounds';
 import { breakGuideFor } from '../domain/break-guide';
 import { gardenLabel } from '../domain/garden';
 import { calcStreak, streakLabel } from '../domain/sessions';
 import { formatClock, remainingMs } from '../domain/timer';
 import type { SoundId } from '../domain/types';
+import { REACTION_LABELS, type ReactionKind } from '../realtime/types';
 import { h, icon, iconLabel } from './dom';
 import { openGoalDialog } from './goal-dialog';
 
@@ -48,6 +50,7 @@ export function mountHud(
   let announced5 = false;
   let announced1 = false;
   let lastSecond = -1;
+  let lastReactionDisabled = false;
 
   // --- 타이머 표시 ---
   const clockEl = h('div', { class: 'hud__clock', role: 'timer', 'aria-label': '남은 시간' }, '25:00');
@@ -157,6 +160,46 @@ export function mountHud(
   );
   goalChip.addEventListener('click', () => openGoalDialog(controller));
 
+  // --- 함께 반응 보내기 (방에 있을 때만 표시) ---
+  const reactionButtons: HTMLButtonElement[] = [];
+  const reactionsEl = h('div', {
+    class: 'hud__reactions',
+    role: 'group',
+    'aria-label': '함께 반응 보내기',
+    hidden: true,
+  });
+  const reactionIcon: Record<ReactionKind, 'target' | 'cup' | 'sparkle'> = {
+    focus: 'target',
+    break: 'cup',
+    cheer: 'sparkle',
+  };
+  for (const kind of ['focus', 'break', 'cheer'] as const) {
+    const btn = h(
+      'button',
+      {
+        type: 'button',
+        class: 'hud__react',
+        'aria-label': `${REACTION_LABELS[kind]} 반응 보내기`,
+        title: `${REACTION_LABELS[kind]} 보내기 (10초에 1번)`,
+      },
+      icon(reactionIcon[kind]),
+    );
+    btn.addEventListener('click', () => {
+      void roomManager.sendReaction(kind).then((ok) => {
+        if (ok) tick();
+      });
+    });
+    reactionButtons.push(btn);
+    reactionsEl.append(btn);
+  }
+  const syncReactionButtons = () => {
+    if (reactionsEl.hidden) return;
+    const disabled = roomManager.reactionCooldownRemaining() > 0;
+    if (disabled === lastReactionDisabled) return;
+    lastReactionDisabled = disabled;
+    for (const btn of reactionButtons) btn.disabled = disabled;
+  };
+
   const viewToggleBtn = h('button', {
     type: 'button',
     class: 'hud__chip hud__chip--btn',
@@ -200,6 +243,7 @@ export function mountHud(
       h(
         'div',
         { class: 'hud__meta' },
+        reactionsEl,
         goalChip,
         viewToggleBtn,
         soundWrap,
@@ -322,6 +366,10 @@ export function mountHud(
 
     renderActions();
 
+    const roomNow = state.room;
+    reactionsEl.hidden = !(roomNow && roomNow.connection === 'online');
+    if (!reactionsEl.hidden) syncReactionButtons();
+
     if (soundSelect.value !== settings.soundId) soundSelect.value = settings.soundId;
 
     // 오늘의 목표
@@ -407,6 +455,7 @@ export function mountHud(
       lastTitle = title;
       document.title = title;
     }
+    if (!reactionsEl.hidden) syncReactionButtons();
     const sec = Math.floor(now / 1000);
     if (sec !== lastSecond) {
       lastSecond = sec;

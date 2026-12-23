@@ -1,14 +1,14 @@
 # 모각실 (MogakSil) — 3D 우리 반 자습실
 
-3D 교실에 아바타로 앉아 타이머로 공부하고, 함께 있는 연습 친구와 집중 시간을 조용히 쌓는 정적 웹 앱(PWA)입니다.
-가입·계정·서버가 필요 없고, 모든 기록은 이 브라우저(`localStorage`)에만 저장됩니다.
+3D 교실에 아바타로 앉아 타이머로 공부하고, 함께 있는 연습 친구와 집중 시간을 조용히 쌓는 웹 앱(PWA)입니다.
+혼자 모드에서는 가입·계정·서버가 필요 없고, 모든 기록은 이 브라우저(`localStorage`)에만 저장됩니다. 실시간 방(Phase 2)은 Firebase 익명 인증으로 동작하며 계정·실명·이메일을 받지 않습니다.
 
 - **배포 주소**: <https://wbmaker2.github.io/study-room-3d/>
 - **저장소**: <https://github.com/WBmaker2/study-room-3d>
 - 설계 문서: [`docs/design/study-room-3d.md`](docs/design/study-room-3d.md)
 - 구현 계획: [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md)
 - v2 개선 구현 계획: [`docs/IMPROVEMENT_PLAN_V2.md`](docs/IMPROVEMENT_PLAN_V2.md)
-- Firebase 백엔드 계획(Phase 2): [`docs/FIREBASE_BACKEND_PLAN.md`](docs/FIREBASE_BACKEND_PLAN.md)
+- Firebase 실시간 방 계획·구현(Phase 2): [`docs/FIREBASE_BACKEND_PLAN.md`](docs/FIREBASE_BACKEND_PLAN.md)
 - 업데이트 내역: [`docs/UPDATELOG.md`](docs/UPDATELOG.md) (앱 안에서도 온보딩·설정 → **업데이트 내역**)
 
 ---
@@ -28,6 +28,7 @@
 - **성능**: 3D를 변화가 있을 때만 렌더(유휴 시 루프 정지), 평균 28ms·p95 45ms 기준 품질 자동 하향, 저사양 기기 추정 시 시작 DPR 낮춤
 - **사운드**: 빗소리·도서관·모닥불 + 카페·백색소음·파도 6종(16초·40kbps, 합계 500KB 이하 유지), 미리듣기, 완료 시 배경음 자동 덕킹
 - **운영**: PWA 설치 버튼(`beforeinstallprompt`), 업데이트 내역 접기(`<details>`), 알림 클릭 시 탭 포커스(`public/notification-sw.js`), Dependabot
+- **실시간 방(Phase 2)**: Firebase 익명 인증·Realtime Database·보안 규칙으로 방 만들기/코드 입장/`?room=CODE`, presence, 실제 참여자 좌석 반영, 반응 3종, 교사 화면(코드·QR·인원·오늘 함께한 집중·익명 보기·잠금·방 닫기), 오프라인 폴백, 자동 정리
 
 ## 지금 할 수 있는 것 (Phase 1 + Phase 3 품질·접근성)
 
@@ -59,38 +60,50 @@ npm run build          # 타입 검사 + 프로덕션 빌드 (dist/)
 npm run preview        # 빌드 결과 미리보기 (http://127.0.0.1:4180)
 ```
 
-요구 환경: Node.js 24+, npm 11+. 런타임 의존성은 `three` 하나입니다.
+요구 환경: Node.js 24+, npm 11+. 런타임 의존성은 `three`·`firebase`·`qrcode`이며, `firebase`와 `qrcode`는 방 기능을 열 때만 동적 import로 불러옵니다. Firebase 설정이 없는 빌드는 로컬 모드로만 동작합니다.
 
 ## 테스트
 
 ```bash
 npm run typecheck      # TypeScript 검사
-npm run test           # Vitest 단위 테스트 (13개 파일, 130개)
+npm run test           # Vitest 단위 테스트 (14개 파일, 145개)
 npx playwright install chromium   # 최초 1회
 npm run e2e            # Playwright E2E 20개 (빌드 + preview 자동 기동)
 npm run size           # 전송 예산 검사 (dist/ 필요)
+
+# Phase 2 Firebase 방 검증 (에뮬레이터: Java 21 + firebase-tools 필요)
+npm run dev:emulator   # .env.emulator 설정으로 개발 서버 (auth 9099·database 9000)
+npm run test:rules     # RTDB 보안 규칙 테스트 41개 (에뮬레이터 자동 기동)
+npm run e2e:rooms      # 두 브라우저로 방 생성·입장·반응·잠금·닫기 (에뮬레이터)
 ```
 
-- **단위 테스트**: 타이머 상태 기계·복구, 세션·streak·최근 7일, 주간 통계·주간 연속·4주 히트맵·월간 통계, 화분·열매·책, 닉네임, 저장 어댑터, 가상 친구 순환, 품질 거버너(p95·저사양), 백업·기록 코드, 컨트롤러 액션(자동 좌석·목표·알림·백업), 업데이트 내역 파서
+- **단위 테스트**: 타이머 상태 기계·복구, 세션·streak·최근 7일, 주간 통계·주간 연속·4주 히트맵·월간 통계, 화분·열매·책, 닉네임, 저장 어댑터, 가상 친구 순환, 품질 거버너(p95·저사양), 백업·기록 코드, 컨트롤러 액션(자동 좌석·목표·알림·백업), 방 코드·presence 보간·실제 참여자/연습 친구 좌석 혼합, 업데이트 내역 파서
 - **E2E**: 3D 입장, 가짜 시계 25분 완료·기록·화분·새로고침 유지, 수동 종료 50% 기준, 2D 타이머·새로고침, WebGL 비활성 2D 자동 시작, 오프라인 재열기, 키보드 전용 흐름, 기록 모달 포커스 복원, 설정·데이터 초기화, 모션 줄이기, axe 접근성 검사 + 자동 좌석·자리 바꾸기, 오늘의 목표(칠판·발표 모드·지우기), 명령 팔레트·Space 단축키, 휴식 가이드, 주간 목표·히트맵·리포트 PNG 다운로드, 백업 파일·기록 코드·불러오기, 다크+고대비+큰 글자 axe, 알림 설정, 모바일 390px
-- **예산**: 앱 셸 + 3D(지연 포함) gzip 합계 500KB 이하, 사운드 원본 합계 500KB 이하 (현재 각각 약 206KB·471KB)
+- **방 E2E(에뮬레이터)**: 교사 방 생성(코드·QR) → 학생 자동 입장·좌석 충돌 시 빈 자리 → 서로의 상태·집중 중 시간 → 응원 말풍선·10초 제한 → 익명 번호 보기 → 잠금 후 입장 거절 → 방 닫기 후 혼자 모드, 코드 직접 입장·방에서 나가기
+- **규칙 테스트(에뮬레이터)**: 방·인덱스 생성, 좌석 덮어쓰기 금지, presence 본인만, 잠금, 반응 uid·종류, 하트비트, 호스트만 닫기 등 41개
+- **예산**: 앱 셸 + 3D + 방(지연 포함) gzip 합계 500KB 이하, 사운드 원본 합계 500KB 이하 (현재 각각 약 295KB·471KB)
 
 ## 폴더 구조
 
 ```text
 study-room-3d/
 ├── index.html                 # CSP는 프로덕션 빌드에서만 주입됨
+├── database.rules.json        # Realtime Database 보안 규칙
+├── firebase.json              # 에뮬레이터(auth 9099·database 9000)·규칙 설정
 ├── public/
 │   ├── favicon.svg
 │   ├── icons/                 # PWA 아이콘 192/512/maskable/apple-touch
-│   └── sounds/                # rain·library·fire.mp3 (20초 루프, 모노 64kbps)
+│   ├── sounds/                # 배경음 6종 (16초 루프, 모노 40kbps, 합계 약 482KB)
+│   └── notification-sw.js     # 알림 클릭 시 탭 포커스
 ├── scripts/
 │   ├── gen_icons.py           # 아이콘 생성 (Pillow)
 │   ├── gen_sounds.py          # 배경음 합성 (numpy + ffmpeg)
-│   └── check-budget.mjs       # gzip·사운드 용량 예산 검사
+│   ├── check-budget.mjs       # gzip·사운드 용량 예산 검사
+│   └── test-room-rules.mjs    # RTDB 보안 규칙 테스트 41개
 ├── src/
 │   ├── main.ts                # 부트스트랩·화면 전환·PWA 등록·오디오 잠금 해제
 │   ├── app/
+│   │   ├── room.ts            # 실시간 방 매니저(입장·presence·반응·오프라인 폴백)
 │   │   ├── storage.ts         # mogaksil:v1:* 저장 어댑터(메모리 폴백 포함)
 │   │   ├── bootstrap.ts       # 복구·garden 재계산·세션 커밋
 │   │   ├── store.ts           # 구독형 스토어
@@ -99,6 +112,7 @@ study-room-3d/
 │   │   └── webgl.ts           # WebGL 가용성 선검사
 │   ├── domain/                # 순수 함수 (DOM·three·저장소 없음)
 │   │   ├── timer.ts  sessions.ts  garden.ts  nickname.ts  seats.ts  types.ts
+│   ├── realtime/              # Firebase 방 서비스·presence·코드·타입(동적 import)
 │   ├── scene/                 # three.js (동적 import로만 로드)
 │   │   ├── scene.ts  room.ts  avatars.ts  camera.ts  quality.ts
 │   ├── audio/engine.ts        # 차임(오실레이터) + 배경음 루프
@@ -106,10 +120,12 @@ study-room-3d/
 │   ├── ui/                    # onboarding, classroom, hud, grid-view, stats,
 │   │                          # settings, update-log, dialogs, toast, dom, icons
 │   └── styles/main.css        # Organic 테마 토큰·반응형·모션 줄이기
-├── tests/unit/                # Vitest 9개 파일
-├── tests/e2e/study-room.spec.ts
-├── docs/                      # 설계·구현 계획·업데이트 내역
-└── .github/workflows/deploy.yml
+├── tests/
+│   ├── unit/                  # Vitest 14개 파일 145개
+│   ├── e2e/                   # Playwright 20개 (study-room·improvements)
+│   └── rooms/                 # 에뮬레이터 방 E2E 2개
+├── docs/                      # 설계·구현·v2·Firebase 계획·업데이트 내역
+└── .github/workflows/         # deploy.yml(Pages), ci.yml(타입·단위·E2E·규칙·예산)
 ```
 
 ### 설계 메모
@@ -130,7 +146,8 @@ study-room-3d/
 | `mogaksil:v1:garden` | 총 집중 분·완료 블록 수(세션에서 재계산되는 캐시) |
 
 - 저장소를 쓸 수 없거나 쓰기에 실패하면 메모리 저장으로 폴백하고 한 번 안내합니다.
-- 실명·이메일·위치·학교명을 받지 않으며, Phase 1은 첫 로드 이후 외부 네트워크 요청이 없습니다.
+- 실명·이메일·위치·학교명을 받지 않으며, 혼자 모드(Phase 1)는 첫 로드 이후 외부 네트워크 요청이 없습니다.
+- 실시간 방에 참여하면 익명 UID·방 코드 해시·닉네임·아바타·좌석·상태·남은 시간만 Firebase Realtime Database에 저장됩니다. 10분 넘게 접속이 없거나 24시간이 지난 방은 자동 삭제됩니다.
 
 ## 자산 생성
 
@@ -153,10 +170,18 @@ BASE_PATH=/study-room-3d/ npm run build && npm run preview
 
 프로덕션 빌드에서만 엄격한 CSP(`default-src 'self'` …)가 `index.html`에 주입됩니다.
 
-## 백엔드 계획 (Phase 2 — 선택적 실시간, Firebase)
+## 실시간 방 (Phase 2 — Firebase, 구현됨)
 
-설계 문서 §3.2·§4.6의 **실시간 방**(방 코드·QR, presence, 좌석 동기화, 사전 정의 반응 3종, 교사 모드, 방 자동 만료)은 Phase 2 범위이며, 백엔드는 **Firebase**(익명 인증 · App Check · Realtime Database · Cloud Functions)로 계획을 세웠습니다. 현재 배포된 앱에는 아직 방 기능이 들어 있지 않고, Phase 1 기능만으로 완결되어 동작합니다.
+설계 문서 §3.2·§4.6의 **실시간 방**(방 코드·QR, presence, 좌석 동기화, 사전 정의 반응 3종, 교사 모드, 방 자동 만료)을 **Firebase 익명 인증 + Realtime Database + 보안 규칙**으로 구현했습니다. Cloud Functions 없이 무료 Spark 요금제에서도 동작하며, 10분 무접속·24시간 경과 방 정리는 접속 중인 클라이언트가 `roomIndex`를 보고 정리합니다.
 
-- 상세 계획: [`docs/FIREBASE_BACKEND_PLAN.md`](docs/FIREBASE_BACKEND_PLAN.md)
-  - 데이터 모델(RTDB), 보안 규칙, Cloud Functions(`createRoom`·`closeRoom`·`cleanupRooms`), 좌석 트랜잭션 선점, CSP 확장, 비용·운영, F1~F6 단계별 계획
-- Firebase 설정(`VITE_FIREBASE_*`)이 없으면 Phase 1 앱과 완전히 동일하게 동작하도록 어댑터 경계를 잡아 두었습니다.
+- 방 만들기(방 이름 2~30자) / 6자리 코드 입장(O·0·I·1 제외) / `?room=CODE` 링크로 자동 입장 / QR
+- presence: 닉네임·아바타·좌석·상태(집중/휴식/자리 비움)·남은 시간·오늘 집중 분. 실제 참여자 좌석에는 연습 친구가 줄어들고, 0명이면 다시 6명
+- 좌석은 RTDB 트랜잭션으로 선점(이미 찬 자리면 빈 자리로 안내), 방에 있는 동안 자리 바꾸기 제한
+- 반응 3종(집중 시작·휴식·응원): 1인 10초 1회, 3초 말풍선, 누적 없음
+- 교사(방장) 화면: 코드·QR 크게 보기, 참여 인원, 오늘 함께한 집중 합계, 익명 번호 보기(이 기기에서만), 방 잠금, 방 닫기(2차 확인)
+- 오프라인 폴백: 연결이 끊기면 실제 참여자를 숨기고 혼자 모드로 계속, 복귀 시 재입장. 방이 닫히면 혼자 모드로 전환
+- 익명 UID만 사용하며 계정·실명·이메일을 받지 않습니다. 24명 정원, 방 코드 원문 대신 SHA-256 해시를 DB 키로 사용
+- 운영 Firebase 프로젝트: `mogaksil-study-room` (RTDB asia-southeast1, 익명 인증·규칙 배포됨). GitHub Pages 배포 빌드는 저장소 Variables의 `VITE_FIREBASE_*` 값으로 방 기능을 켜며, 값이 없는 빌드는 기존처럼 로컬 모드로만 동작합니다.
+
+- 상세 계획·구조: [`docs/FIREBASE_BACKEND_PLAN.md`](docs/FIREBASE_BACKEND_PLAN.md)
+- 관련 파일: `src/realtime/*`, `src/app/room.ts`, `src/ui/room-dialogs.ts`, `src/ui/host-dialog.ts`, `database.rules.json`, `firebase.json`, `scripts/test-room-rules.mjs`, `tests/rooms/rooms.spec.ts`

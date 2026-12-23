@@ -9,3 +9,7 @@ blob-report
 .env
 .env.*
 !.env.example
+.firebase
+firebase-debug.log
+*-debug.log
+.env.local

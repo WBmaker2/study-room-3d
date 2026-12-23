@@ -41,6 +41,7 @@ export function openProjectorDialog(controller: AppController): void {
   const plantEl = h('strong', {}, '화분 0단계');
   const streakEl = h('strong', {}, '0일 연속');
   const guideEl = h('p', { class: 'projector__guide', hidden: true });
+  const roomEl = h('p', { class: 'projector__room', hidden: true });
 
   const stat = (label: string, value: HTMLElement, extra?: HTMLElement) =>
     h('div', { class: 'projector__stat' }, h('span', { class: 'projector__stat-label' }, label), value, extra);
@@ -96,6 +97,7 @@ export function openProjectorDialog(controller: AppController): void {
         stateLabel,
         clock,
         goalEl,
+        roomEl,
         h(
           'div',
           { class: 'projector__stats' },
@@ -145,6 +147,13 @@ export function openProjectorDialog(controller: AppController): void {
     if (goalEl.textContent !== goalText) {
       goalEl.textContent = goalText;
       goalEl.classList.toggle('projector__goal--empty', !goal);
+    }
+
+    const room = state.room;
+    roomEl.hidden = !room;
+    if (room) {
+      const roomText = `방 ${room.meta.name} · 코드 ${room.code} · 함께 ${room.peers.length + 1}명${room.meta.locked ? ' · 잠김' : ''}`;
+      if (roomEl.textContent !== roomText) roomEl.textContent = roomText;
     }
 
     const today = daySummary(state.sessions, localDate(now));

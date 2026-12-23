@@ -1,0 +1,491 @@
+import { getApps, initializeApp } from 'firebase/app';
+import { connectAuthEmulator, getAuth, signInAnonymously } from 'firebase/auth';
+import {
+  connectDatabaseEmulator,
+  get,
+  getDatabase,
+  limitToLast,
+  onDisconnect,
+  onValue,
+  push,
+  query,
+  ref,
+  remove,
+  runTransaction,
+  serverTimestamp,
+  set,
+  update,
+} from 'firebase/database';
+import { allSeatIds, isValidSeatId } from '../domain/seats';
+import type { FirebaseWebConfig } from './config';
+import { generateRoomCode, hashRoomCode, isValidRoomCode, normalizeRoomCode } from './code';
+import {
+  MAX_ROOM_MEMBERS,
+  ROOM_IDLE_TTL_MS,
+  ROOM_MAX_AGE_MS,
+  ROOM_REACTION_TTL_MS,
+  type CreateResult,
+  type JoinResult,
+  type PresenceDraft,
+  type ReactionKind,
+  type RoomEvents,
+  type RoomMeta,
+  type RoomPeer,
+  type RoomReaction,
+  type RoomService,
+} from './types';
+
+const APP_NAME = 'mogaksil-rooms';
+const HEARTBEAT_MS = 45_000;
+const PRUNE_MS = 20_000;
+const emulatorConnected = new WeakSet<object>();
+
+function str(v: unknown, fallback = ''): string {
+  return typeof v === 'string' ? v : fallback;
+}
+function num(v: unknown, fallback = 0): number {
+  return typeof v === 'number' && Number.isFinite(v) ? v : fallback;
+}
+
+function parseMeta(raw: unknown): RoomMeta | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.name !== 'string' || typeof r.hostUid !== 'string' || typeof r.createdAt !== 'number') {
+    return null;
+  }
+  return {
+    name: r.name,
+    hostUid: r.hostUid,
+    locked: r.locked === true,
+    createdAt: r.createdAt,
+    lastSeenAt: num(r.lastSeenAt, r.createdAt),
+  };
+}
+
+function parsePeer(uid: string, raw: unknown, receivedAt: number): RoomPeer | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.seatId !== 'string' || !isValidSeatId(r.seatId)) return null;
+  const status = r.status === 'focusing' || r.status === 'break' || r.status === 'away' ? r.status : 'away';
+  return {
+    uid,
+    nickname: str(r.nickname, '친구').slice(0, 20),
+    avatarColor: str(r.avatarColor, '#8b9d83'),
+    lampColor: str(r.lampColor, '#fbbf24'),
+    accessory: Math.min(2, Math.max(0, Math.round(num(r.accessory, 0)))),
+    seatId: r.seatId,
+    status,
+    remainingSec: Math.max(0, Math.round(num(r.remainingSec, 0))),
+    todayFocusMin: Math.max(0, Math.round(num(r.todayFocusMin, 0))),
+    updatedAt: num(r.updatedAt, receivedAt),
+    receivedAt,
+  };
+}
+
+function parseReaction(id: string, raw: unknown): RoomReaction | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const r = raw as Record<string, unknown>;
+  const kind = r.kind === 'focus' || r.kind === 'break' || r.kind === 'cheer' ? r.kind : null;
+  if (!kind || typeof r.uid !== 'string') return null;
+  return { id, uid: r.uid, kind, createdAt: num(r.createdAt, 0) };
+}
+
+function friendlyError(error: unknown): string {
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code)
+      : '';
+  if (/permission|PERMISSION/i.test(code)) return '권한이 없거나 규칙에 막혔어요.';
+  if (/network|disconnect|unavailable|offline/i.test(code)) return '네트워크에 연결되어 있지 않아요.';
+  if (/operation-not-allowed/i.test(code)) return '익명 로그인이 꺼져 있어 방 기능을 쓸 수 없어요.';
+  return '잠시 후 다시 시도해 주세요.';
+}
+
+function isPermissionError(error: unknown): boolean {
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code)
+      : String(error);
+  return /permission|PERMISSION/i.test(code);
+}
+
+function presenceWrite(me: PresenceDraft): Record<string, unknown> {
+  return {
+    nickname: me.nickname.slice(0, 20),
+    avatarColor: me.avatarColor,
+    lampColor: me.lampColor,
+    accessory: Math.min(2, Math.max(0, Math.round(me.accessory))),
+    seatId: me.seatId,
+    status: me.status,
+    remainingSec: Math.min(5400, Math.max(0, Math.round(me.remainingSec))),
+    todayFocusMin: Math.min(1440, Math.max(0, Math.round(me.todayFocusMin))),
+    updatedAt: serverTimestamp(),
+  };
+}
+
+type ActiveRoom = {
+  hash: string;
+  code: string;
+  seatId: string;
+  unsubs: Array<() => void>;
+  timers: Array<ReturnType<typeof setInterval>>;
+  events: RoomEvents;
+};
+
+/**
+ * Firebase(익명 인증 + Realtime Database) 기반 방 서비스.
+ * Cloud Functions 없이 RTDB 보안 규칙과 클라이언트 정리만으로 동작한다(무료 Spark 호환).
+ */
+export async function createFirebaseRoomService(config: FirebaseWebConfig): Promise<RoomService> {
+  const existing = getApps().find((app) => app.name === APP_NAME);
+  const app =
+    existing ??
+    initializeApp(
+      {
+        apiKey: config.apiKey,
+        authDomain: config.authDomain,
+        databaseURL: config.databaseURL,
+        projectId: config.projectId,
+        appId: config.appId,
+      },
+      APP_NAME,
+    );
+  const auth = getAuth(app);
+  if (config.useEmulator && !(auth as unknown as { emulatorConfig?: unknown }).emulatorConfig) {
+    connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+  }
+  const db = getDatabase(app);
+  if (config.useEmulator && !emulatorConnected.has(db)) {
+    connectDatabaseEmulator(db, '127.0.0.1', 9000);
+    emulatorConnected.add(db);
+  }
+  let uid = auth.currentUser?.uid ?? '';
+  if (!uid) {
+    const credential = await signInAnonymously(auth);
+    uid = credential.user.uid;
+  }
+
+  let active: ActiveRoom | null = null;
+  let disposed = false;
+
+  const metaRef = (hash: string) => ref(db, `rooms/${hash}/meta`);
+  const presenceRoot = (hash: string) => ref(db, `rooms/${hash}/presence`);
+  const presenceRef = (hash: string, id: string) => ref(db, `rooms/${hash}/presence/${id}`);
+  const seatsRoot = (hash: string) => ref(db, `rooms/${hash}/seats`);
+  const seatRef = (hash: string, seatId: string) => ref(db, `rooms/${hash}/seats/${seatId}`);
+  const reactionsRoot = (hash: string) => ref(db, `rooms/${hash}/reactions`);
+  const roomRoot = (hash: string) => ref(db, `rooms/${hash}`);
+  const indexRoot = () => ref(db, 'roomIndex');
+  const indexRef = (hash: string) => ref(db, `roomIndex/${hash}`);
+
+  const touchLastSeen = async (hash: string): Promise<void> => {
+    try {
+      await update(ref(db), {
+        [`rooms/${hash}/meta/lastSeenAt`]: serverTimestamp(),
+        [`roomIndex/${hash}/lastSeenAt`]: serverTimestamp(),
+      });
+    } catch {
+      // 오프라인·권한 문제는 다음 하트비트에 다시 시도
+    }
+  };
+
+  const pruneReactions = async (hash: string): Promise<void> => {
+    try {
+      const snap = await get(reactionsRoot(hash));
+      const value = (snap.val() ?? {}) as Record<string, { createdAt?: unknown }>;
+      const cutoff = Date.now() - ROOM_REACTION_TTL_MS - 3000;
+      for (const [id, item] of Object.entries(value)) {
+        if (num(item?.createdAt, 0) < cutoff) {
+          await remove(ref(db, `rooms/${hash}/reactions/${id}`)).catch(() => undefined);
+        }
+      }
+    } catch {
+      // 다음 주기에 다시 시도
+    }
+  };
+
+  const leaveActive = async (): Promise<void> => {
+    const room = active;
+    if (!room) return;
+    active = null;
+    for (const timer of room.timers) clearInterval(timer);
+    for (const unsub of room.unsubs) {
+      try {
+        unsub();
+      } catch {
+        // 이미 해지됨
+      }
+    }
+    try {
+      await onDisconnect(presenceRef(room.hash, uid)).cancel();
+      await onDisconnect(seatRef(room.hash, room.seatId)).cancel();
+    } catch {
+      // 오프라인이면 이미 끊겼을 수 있다
+    }
+    await remove(presenceRef(room.hash, uid)).catch(() => undefined);
+    await remove(seatRef(room.hash, room.seatId)).catch(() => undefined);
+  };
+
+  const service: RoomService = {
+    uid,
+
+    async createRoom(name, _me): Promise<CreateResult> {
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        const code = generateRoomCode();
+        const hash = await hashRoomCode(code);
+        try {
+          const exists = await get(metaRef(hash));
+          if (exists.exists()) continue;
+          await set(metaRef(hash), {
+            name,
+            hostUid: uid,
+            locked: false,
+            createdAt: serverTimestamp(),
+            lastSeenAt: serverTimestamp(),
+          });
+          try {
+            await set(indexRef(hash), { createdAt: serverTimestamp(), lastSeenAt: serverTimestamp() });
+          } catch (error) {
+            await remove(metaRef(hash)).catch(() => undefined);
+            throw error;
+          }
+          return { ok: true, code };
+        } catch (error) {
+          if (isPermissionError(error)) {
+            const again = await get(metaRef(hash)).catch(() => null);
+            if (again?.exists()) continue; // 코드 충돌 → 새 코드로 재시도
+          }
+          if (attempt === 4) return { ok: false, message: friendlyError(error) };
+        }
+      }
+      return { ok: false, message: '방 코드를 만들지 못했어요. 다시 시도해 주세요.' };
+    },
+
+    async joinRoom(code, me, events): Promise<JoinResult> {
+      const normalized = normalizeRoomCode(code);
+      if (!isValidRoomCode(normalized)) {
+        return { ok: false, reason: 'not-found', message: '6자리 방 코드를 확인해 주세요.' };
+      }
+      if (active) await leaveActive();
+      const hash = await hashRoomCode(normalized);
+      try {
+        const metaSnap = await get(metaRef(hash));
+        const meta = parseMeta(metaSnap.val());
+        if (!meta) {
+          return {
+            ok: false,
+            reason: 'not-found',
+            message: '그 코드의 방을 찾지 못했어요. 코드를 다시 확인해 주세요.',
+          };
+        }
+        const [ownSnap, presSnap, seatSnap] = await Promise.all([
+          get(presenceRef(hash, uid)),
+          get(presenceRoot(hash)),
+          get(seatsRoot(hash)),
+        ]);
+        const own = parsePeer(uid, ownSnap.val(), Date.now());
+        if (meta.locked && meta.hostUid !== uid && !own) {
+          return { ok: false, reason: 'locked', message: '방이 잠겨 있어요. 선생님께 다시 열어 달라고 해요.' };
+        }
+        const presenceValues = (presSnap.val() ?? {}) as Record<string, unknown>;
+        if (!own && Object.keys(presenceValues).length >= MAX_ROOM_MEMBERS) {
+          return { ok: false, reason: 'full', message: '방이 가득 찼어요 (최대 24명).' };
+        }
+
+        const seatValues = (seatSnap.val() ?? {}) as Record<string, unknown>;
+        const takenByOthers = (values: Record<string, unknown>) =>
+          new Set(
+            Object.entries(values)
+              .filter(([, v]) => typeof v === 'string' && v !== uid)
+              .map(([k]) => k),
+          );
+        const taken = takenByOthers(seatValues);
+        let fallbackSeat = false;
+        let candidate: string | null =
+          isValidSeatId(me.seatId) && !taken.has(me.seatId) ? me.seatId : null;
+        if (!candidate) {
+          candidate = allSeatIds().find((seat) => !taken.has(seat)) ?? null;
+          fallbackSeat = true;
+        }
+        let claimed: string | null = null;
+        for (let tries = 0; tries < 4 && candidate; tries += 1) {
+          const result = await runTransaction(
+            seatRef(hash, candidate),
+            (current) => (current === null || current === uid ? uid : undefined),
+            { applyLocally: false },
+          );
+          if (result.committed && result.snapshot.val() === uid) {
+            claimed = candidate;
+            break;
+          }
+          const fresh = ((await get(seatsRoot(hash))).val() as Record<string, unknown> | null) ?? {};
+          const nextTaken = takenByOthers(fresh);
+          candidate = allSeatIds().find((seat) => !nextTaken.has(seat)) ?? null;
+          fallbackSeat = true;
+        }
+        if (!claimed) {
+          return { ok: false, reason: 'seat-taken', message: '빈 자리가 없어요. 잠시 후 다시 시도해 주세요.' };
+        }
+
+        // 이전 세션에서 남은 내 다른 좌석이 있으면 정리
+        for (const [seatId, value] of Object.entries(seatValues)) {
+          if (value === uid && seatId !== claimed) {
+            await remove(seatRef(hash, seatId)).catch(() => undefined);
+          }
+        }
+
+        await onDisconnect(presenceRef(hash, uid)).remove();
+        await onDisconnect(seatRef(hash, claimed)).remove();
+        try {
+          await set(presenceRef(hash, uid), presenceWrite({ ...me, seatId: claimed }));
+        } catch (error) {
+          await remove(seatRef(hash, claimed)).catch(() => undefined);
+          if (isPermissionError(error)) {
+            const again = parseMeta((await get(metaRef(hash)).catch(() => null))?.val());
+            if (again?.locked && again.hostUid !== uid) {
+              return { ok: false, reason: 'locked', message: '방이 잠겨 있어요. 선생님께 다시 열어 달라고 해요.' };
+            }
+          }
+          return { ok: false, reason: 'error', message: friendlyError(error) };
+        }
+
+        const room: ActiveRoom = {
+          hash,
+          code: normalized,
+          seatId: claimed,
+          unsubs: [],
+          timers: [],
+          events,
+        };
+        active = room;
+
+        // 구독 콜백이 joinRoom 반환 전에 불려 콜백에서 방을 못 찾는 일이 없도록 다음 틱에 붙인다.
+        setTimeout(() => {
+          if (active !== room || disposed) return;
+          room.unsubs.push(
+            onValue(metaRef(hash), (snap) => {
+              if (active !== room) return;
+              room.events.onMeta(parseMeta(snap.val()));
+            }),
+          );
+          room.unsubs.push(
+            onValue(presenceRoot(hash), (snap) => {
+              if (active !== room) return;
+              const value = (snap.val() ?? {}) as Record<string, unknown>;
+              const receivedAt = Date.now();
+              const peers: RoomPeer[] = [];
+              for (const [key, raw] of Object.entries(value)) {
+                if (key === uid) continue;
+                const peer = parsePeer(key, raw, receivedAt);
+                if (peer) peers.push(peer);
+              }
+              room.events.onPeers(peers);
+            }),
+          );
+          room.unsubs.push(
+            onValue(query(reactionsRoot(hash), limitToLast(12)), (snap) => {
+              if (active !== room) return;
+              const value = (snap.val() ?? {}) as Record<string, unknown>;
+              const list: RoomReaction[] = [];
+              for (const [id, raw] of Object.entries(value)) {
+                const reaction = parseReaction(id, raw);
+                if (reaction) list.push(reaction);
+              }
+              list.sort((a, b) => a.createdAt - b.createdAt);
+              room.events.onReactions(list);
+            }),
+          );
+          room.unsubs.push(
+            onValue(ref(db, '.info/connected'), (snap) => {
+              if (active !== room) return;
+              room.events.onConnection(snap.val() === true);
+            }),
+          );
+          room.timers.push(
+            setInterval(() => {
+              if (active === room) void touchLastSeen(hash);
+            }, HEARTBEAT_MS),
+          );
+          room.timers.push(
+            setInterval(() => {
+              if (active === room) void pruneReactions(hash);
+            }, PRUNE_MS),
+          );
+        }, 0);
+
+        void touchLastSeen(hash);
+        void pruneReactions(hash);
+        return { ok: true, code: normalized, seatId: claimed, fallbackSeat, meta };
+      } catch (error) {
+        return { ok: false, reason: 'error', message: friendlyError(error) };
+      }
+    },
+
+    async leaveRoom(): Promise<void> {
+      await leaveActive();
+    },
+
+    async updatePresence(me: PresenceDraft): Promise<void> {
+      const room = active;
+      if (!room || disposed) return;
+      try {
+        await set(presenceRef(room.hash, uid), presenceWrite({ ...me, seatId: room.seatId }));
+      } catch {
+        // 오프라인 동안에는 다음 하트비트/재연결에서 다시 보낸다
+      }
+    },
+
+    async sendReaction(kind: ReactionKind): Promise<void> {
+      const room = active;
+      if (!room) return;
+      await push(reactionsRoot(room.hash), {
+        uid,
+        kind,
+        createdAt: serverTimestamp(),
+      });
+    },
+
+    async setLocked(locked: boolean): Promise<void> {
+      const room = active;
+      if (!room) return;
+      await update(metaRef(room.hash), { locked });
+    },
+
+    async closeRoom(): Promise<void> {
+      const room = active;
+      if (!room) return;
+      await remove(indexRef(room.hash)).catch(() => undefined);
+      try {
+        await remove(roomRoot(room.hash));
+      } finally {
+        await leaveActive();
+      }
+    },
+
+    async cleanupExpired(): Promise<void> {
+      try {
+        const snap = await get(indexRoot());
+        const value = (snap.val() ?? {}) as Record<string, { createdAt?: unknown; lastSeenAt?: unknown }>;
+        const now = Date.now();
+        for (const [hash, entry] of Object.entries(value)) {
+          const lastSeen = num(entry?.lastSeenAt, 0);
+          const createdAt = num(entry?.createdAt, 0);
+          const idleExpired = now - lastSeen > ROOM_IDLE_TTL_MS + 5000;
+          const ageExpired = now - createdAt > ROOM_MAX_AGE_MS + 5000;
+          if (!idleExpired && !ageExpired) continue;
+          await remove(roomRoot(hash)).catch(() => undefined);
+          await remove(indexRef(hash)).catch(() => undefined);
+        }
+      } catch {
+        // 오프라인이거나 규칙에 막히면 다음 주기에 다시
+      }
+    },
+
+    dispose(): void {
+      disposed = true;
+      void leaveActive();
+    },
+  };
+
+  return service;
+}

@@ -1,6 +1,7 @@
 import { buildVirtualPeers } from '../data/virtual-peers';
 import { allSeatIds } from '../domain/seats';
 import { remainingMs } from '../domain/timer';
+import { effectiveRemainingSec } from '../realtime/presence';
 import type { ScenePeer, SceneStatus } from '../scene/scene';
 import type { AppState } from './store';
 
@@ -36,11 +37,36 @@ export function mySeatState(
   }
 }
 
-/** 24개 자리의 점유자(나 + 연습 친구)를 만든다. */
+/**
+ * 24개 자리의 점유자(나 + 실제 참여자 + 연습 친구)를 만든다.
+ * 실제 참여자가 있으면 그 수만큼 연습 친구를 줄이고(0명이면 6명), 실제 참여자 좌석을 피해 채운다.
+ */
 export function buildSeatOccupants(state: AppState, now: number): Map<string, SeatOccupant> {
   const map = new Map<string, SeatOccupant>();
   const mySeat = state.profile?.seatId ?? null;
-  for (const peer of buildVirtualPeers(now, mySeat)) {
+
+  const room = state.room;
+  const realPeers = room && room.connection === 'online' ? room.peers : [];
+  const realSeats = new Set<string>();
+  for (const peer of realPeers) {
+    if (peer.seatId === mySeat || realSeats.has(peer.seatId)) continue;
+    realSeats.add(peer.seatId);
+    map.set(peer.seatId, {
+      seatId: peer.seatId,
+      name: peer.nickname,
+      avatarColor: peer.avatarColor,
+      isVirtual: false,
+      isMe: false,
+      accessory: peer.accessory ?? 0,
+      status: peer.status,
+      statusLabel:
+        peer.status === 'focusing' ? '집중 중' : peer.status === 'break' ? '휴식 중' : '자리 비움',
+      remainingSec: effectiveRemainingSec(peer, now),
+    });
+  }
+
+  const virtualCount = realSeats.size === 0 ? 6 : Math.max(0, 6 - realSeats.size);
+  for (const peer of buildVirtualPeers(now, mySeat, realSeats, virtualCount)) {
     const peerNumber = Number(peer.id.split('-')[1] ?? '1') || 1;
     map.set(peer.seatId, {
       seatId: peer.seatId,
@@ -54,6 +80,7 @@ export function buildSeatOccupants(state: AppState, now: number): Map<string, Se
       remainingSec: peer.remainingSec,
     });
   }
+
   if (mySeat && state.profile) {
     const mine = mySeatState(state, now);
     map.set(mySeat, {

@@ -134,7 +134,25 @@
 - [x] S3 3D 장면·성능 — on-demand 렌더·p95/저사양·테마 3종·시간대/비·액세서리·열매·책·응원
 - [x] S4 UI 기능 — 목표·자리·발표 모드·명령 팔레트·주간 목표/히트맵/리포트·백업
 - [x] S5 스타일·접근성 — 다크·고대비·큰 글자·axe(라이트·다크) 위반 0
-- [ ] S6 Firebase 실시간 방 — 진행 중
-- [x] S7 검증·배포 — E2E 20개 통과, gzip 205.5KB·사운드 471.2KB
+- [x] S6 Firebase 실시간 방 — 익명 인증·RTDB 규칙(Cloud Functions 없이)·방/교사 UI·반응·오프라인 폴백·자동 정리, 규칙 테스트 41개·방 E2E 2개 통과, 운영 프로젝트 `mogaksil-study-room`에 규칙·익명 인증 배포
+- [x] S7 검증·배포 — 단위 145개, E2E 20개, 방 E2E 2개, 규칙 41개 통과. gzip 295.1KB(방 코드 포함)·사운드 471.2KB. GitHub Pages 재배포
 
 > 구현 결과·검증 수치·외부 의존으로 남긴 항목은 작업 완료 시 이 절에 기록한다.
+
+### 6.1 검증 결과 (2026-12-24)
+
+| 항목 | 결과 |
+| --- | --- |
+| `npm run typecheck` | 통과 |
+| `npm run test` | 14개 파일 145개 통과 |
+| `npm run e2e` | 20개 통과 (라이트·다크 axe, 모바일 390px 포함) |
+| `npm run test:rules` | 41개 통과 (에뮬레이터) |
+| `npm run e2e:rooms` | 2개 통과 (에뮬레이터, 두 브라우저) |
+| `npm run size` | gzip 합계 295.1KB(방 코드 포함), 사운드 471.2KB |
+| 운영 배포 | Firebase 프로젝트 `mogaksil-study-room`에 RTDB 규칙·익명 인증 배포, GitHub Pages에 `VITE_FIREBASE_*` 변수로 빌드 |
+
+### 6.2 계획과 달라진 점·남긴 것
+
+- Phase 2는 Cloud Functions·App Check 없이 **RTDB 보안 규칙 + 클라이언트 정리**로 1차 구현했다(무료 Spark 호환). Functions 기반 코드 발급·강한 App Check는 Phase 2.1 강화 항목으로 남긴다.
+- 실기기(iOS·Android) 2대 현장 점검, 실제 학생·교사 사용성 테스트, 와플 등록, 월간 리포트 공유·학급 공동 목표는 외부 환경이 필요한 후속 작업으로 남겼다.
+- 구현 결과는 실제 배포 주소에서 두 브라우저로 확인했다.

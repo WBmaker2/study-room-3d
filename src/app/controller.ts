@@ -182,6 +182,10 @@ export function createController(deps: ControllerDeps): AppController {
       if (!isValidSeatId(seatId)) return;
       const state = store.getState();
       if (!state.profile) return;
+      if (state.room && seatId !== state.profile.seatId) {
+        showToast('방에 있는 동안에는 자리를 바꿀 수 없어요. 방에서 나간 뒤 옮겨 주세요.');
+        return;
+      }
       const next: Profile = { ...state.profile, seatId };
       saveProfile(kv, next);
       store.setState({ profile: next });

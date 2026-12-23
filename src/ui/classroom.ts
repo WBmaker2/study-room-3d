@@ -12,7 +12,9 @@ import { createDialog, mountDialog } from './dialogs';
 import { formatDurationKo, h, icon, iconLabel } from './dom';
 import { mountGridView, type GridViewHandle } from './grid-view';
 import { mountHud } from './hud';
+import { REACTION_LABELS } from '../realtime/types';
 import { openProjectorDialog } from './projector';
+import { openRoomDialog } from './room-dialogs';
 import { openSeatDialog } from './seat-dialog';
 import { openSettingsDialog } from './settings';
 import { openStatsDialog } from './stats';
@@ -30,6 +32,14 @@ export function mountClassroom(root: HTMLElement, controller: AppController): ()
     iconLabel('chart', '기록'),
   );
   statsBtn.addEventListener('click', () => openStatsDialog(controller));
+  const roomChip = h('button', { type: 'button', class: 'room-chip', hidden: true });
+  roomChip.addEventListener('click', () => openRoomDialog(controller));
+  const roomBtn = h(
+    'button',
+    { type: 'button', class: 'btn btn--ghost btn--sm', 'aria-label': '방 만들기·입장' },
+    iconLabel('users', '방'),
+  );
+  roomBtn.addEventListener('click', () => openRoomDialog(controller));
   const seatBtn = h(
     'button',
     { type: 'button', class: 'btn btn--ghost btn--sm', 'aria-label': '자리 바꾸기' },
@@ -63,7 +73,17 @@ export function mountClassroom(root: HTMLElement, controller: AppController): ()
         h('h1', {}, '모각실'),
       ),
     ),
-    h('div', { class: 'topbar__right' }, todayChip, seatBtn, projectorBtn, statsBtn, settingsBtn),
+    h(
+      'div',
+      { class: 'topbar__right' },
+      roomChip,
+      todayChip,
+      roomBtn,
+      seatBtn,
+      projectorBtn,
+      statsBtn,
+      settingsBtn,
+    ),
   );
 
   const virtualNote = h(
@@ -128,6 +148,11 @@ export function mountClassroom(root: HTMLElement, controller: AppController): ()
     { class: 'stage-cheer', role: 'status', hidden: true },
     '연습 친구들이 함께 기뻐해요!',
   );
+  const roomOfflineEl = h(
+    'p',
+    { class: 'room-offline', role: 'status', hidden: true },
+    '연결이 끊겨 혼자 모드로 계속해요. 타이머는 그대로 이어져요.',
+  );
   let cheerTimer = 0;
   const showCheer = () => {
     window.clearTimeout(cheerTimer);
@@ -146,6 +171,7 @@ export function mountClassroom(root: HTMLElement, controller: AppController): ()
     hintEl,
     loadingEl,
     cheerEl,
+    roomOfflineEl,
   );
 
   const hudContainer = h('div', { class: 'classroom__hud' });
@@ -295,6 +321,29 @@ export function mountClassroom(root: HTMLElement, controller: AppController): ()
     const today = daySummary(state.sessions, localDate(now));
     const text = `오늘 ${today.focusMin}분 · ${today.blocks}블록`;
     if (todayChip.textContent !== text) todayChip.textContent = text;
+
+    const room = state.room;
+    if (room) {
+      const count = room.peers.length + 1;
+      const chipText = `방 ${room.meta.name} · ${count}명`;
+      if (roomChip.textContent !== chipText) roomChip.textContent = chipText;
+      roomChip.title = `방 코드 ${room.code} · 눌러서 방 상태 보기`;
+      roomChip.setAttribute('aria-label', `${room.meta.name}, 참여 ${count}명, 방 상태 보기`);
+      roomChip.hidden = false;
+    } else {
+      roomChip.hidden = true;
+    }
+    roomOfflineEl.hidden = !(room && room.connection === 'offline');
+
+    const occupants = buildSeatOccupants(state, now);
+    let hasVirtual = false;
+    for (const occ of occupants.values()) {
+      if (occ.isVirtual) {
+        hasVirtual = true;
+        break;
+      }
+    }
+    virtualNote.hidden = !hasVirtual;
   }
 
   function refreshHeaderAndHud() {
@@ -501,12 +550,53 @@ export function mountClassroom(root: HTMLElement, controller: AppController): ()
     a.sessions !== b.sessions ||
     a.settings !== b.settings ||
     a.goal !== b.goal ||
+    a.room !== b.room ||
     a.webglIssue !== b.webglIssue;
+
+  // 방 반응(집중 시작·휴식·응원)을 새로 받으면 해당 좌석 위에 3초 말풍선을 띄운다
+  const seenReactions = new Set<string>();
+  let reactionsReady = false;
+  function handleReactionFeed(state: AppState): void {
+    const room = state.room;
+    if (!room) {
+      seenReactions.clear();
+      reactionsReady = false;
+      return;
+    }
+    const now = Date.now();
+    if (!reactionsReady) {
+      if (room.reactions.length === 0) return;
+      reactionsReady = true;
+      for (const reaction of room.reactions) {
+        const fresh = reaction.createdAt > 0 && now - reaction.createdAt < 2500;
+        if (!fresh) seenReactions.add(reaction.id);
+      }
+    }
+    for (const reaction of room.reactions) {
+      if (seenReactions.has(reaction.id)) continue;
+      seenReactions.add(reaction.id);
+      if (room.connection !== 'online') continue;
+      if (reaction.createdAt > 0 && now - reaction.createdAt > 8000) continue;
+      const seatId =
+        reaction.uid === room.myUid
+          ? (state.profile?.seatId ?? null)
+          : (room.peers.find((peer) => peer.uid === reaction.uid)?.seatId ?? null);
+      if (!seatId) continue;
+      const label = `${REACTION_LABELS[reaction.kind]}!`;
+      if (sceneHandle) sceneHandle.showReaction(seatId, label);
+      else gridHandle?.showReaction(seatId, label);
+    }
+    if (seenReactions.size > 200) {
+      seenReactions.clear();
+      for (const reaction of room.reactions.slice(-20)) seenReactions.add(reaction.id);
+    }
+  }
 
   const unsubscribe = store.subscribe((state, prev) => {
     if (!mounted) return;
     if (stageRelevant(state, prev)) syncStage();
     refreshHeaderAndHud();
+    handleReactionFeed(state);
     if (state.completion && !prev.completion) {
       openCompletionDialog(state.completion);
       if (sceneHandle && !effectiveReducedMotion(state)) sceneHandle.cheer();
