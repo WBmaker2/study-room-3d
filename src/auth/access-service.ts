@@ -142,14 +142,23 @@ export function startAccessWatch(handlers: AccessWatchHandlers): () => void {
 
     let teacherApproved: boolean | undefined;
     let requestEntry: AccessRequestEntry | null | undefined;
+    let requestWatchStop: (() => void) | null = null;
     const key = emailKey(account.email);
+
+    const stopRequestWatch = () => {
+      const stop = requestWatchStop;
+      requestWatchStop = null;
+      stop?.();
+    };
 
     const evaluate = () => {
       if (stopped || gen !== generation) return;
-      if (teacherApproved === undefined || requestEntry === undefined) return;
+      if (teacherApproved === undefined) return;
       if (teacherApproved) {
         if (approvedUid !== user.uid) {
           approvedUid = user.uid;
+          // 승인된 뒤에는 승인 요청 노드를 더 지켜보지 않는다(해제 감지는 teachers만 구독).
+          stopRequestWatch();
           emit({ status: 'approved', account });
         }
         return;
@@ -160,6 +169,7 @@ export function startAccessWatch(handlers: AccessWatchHandlers): () => void {
         void signOutAccount(auth);
         return;
       }
+      if (requestEntry === undefined) return;
       emit({ status: 'denied', account, request: requestEntry });
     };
 
@@ -180,23 +190,30 @@ export function startAccessWatch(handlers: AccessWatchHandlers): () => void {
         },
       ),
     );
-    subs.push(
-      onValue(
-        ref(db, `accessRequests/${key}`),
-        (snap) => {
-          if (gen !== generation) return;
-          requestEntry = parseAccessRequestEntry(snap.val());
-          evaluate();
-        },
-        () => {
-          if (gen !== generation) return;
-          emit({
-            status: 'error',
-            message: '승인 요청 정보를 확인하지 못했어요. 잠시 후 다시 시도해 주세요.',
-          });
-        },
-      ),
+    let requestActive = true;
+    const requestUnsub = onValue(
+      ref(db, `accessRequests/${key}`),
+      (snap) => {
+        if (gen !== generation) return;
+        requestEntry = parseAccessRequestEntry(snap.val());
+        evaluate();
+      },
+      () => {
+        if (gen !== generation) return;
+        emit({
+          status: 'error',
+          message: '승인 요청 정보를 확인하지 못했어요. 잠시 후 다시 시도해 주세요.',
+        });
+      },
     );
+    const cancelRequestWatch = () => {
+      if (!requestActive) return;
+      requestActive = false;
+      requestUnsub();
+      if (requestWatchStop === cancelRequestWatch) requestWatchStop = null;
+    };
+    requestWatchStop = cancelRequestWatch;
+    subs.push(cancelRequestWatch);
   };
 
   const unsubscribe = onAuthStateChanged(auth, handleUser);

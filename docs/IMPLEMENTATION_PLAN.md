@@ -538,7 +538,7 @@ npm run typecheck && npm run test && npm run build && npm run size && npm run e2
 | --- | --- | --- |
 | Phase 0 스캐폴드·3D 프로토타입 | 완료 | Vite 8 + TypeScript 7 + Three.js, 24책상 교실·아바타·제한 카메라 |
 | Phase 1 오프라인 MVP | 완료 | 온보딩, 3D/2D, 타이머·복구, 기록·성장, 연습 친구, 사운드, PWA |
-| Phase 2 실시간 확장 | 완료(1차) | Firebase 익명 인증·RTDB 규칙 기반으로 구현(Cloud Functions·App Check는 Phase 2.1 강화). 이후 교사 Google 로그인·관리자 페이지·허용 목록·승인 요청을 추가([`TEACHER_AUTH_PLAN.md`](./TEACHER_AUTH_PLAN.md)): 규칙 테스트 80개·에뮬레이터 E2E 4개 통과, 운영 프로젝트 `mogaksil-study-room`에 배포 |
+| Phase 2 실시간 확장 | 완료(1차) | Firebase 익명 인증·RTDB 규칙 기반으로 구현(Cloud Functions·App Check는 Phase 2.1 강화). 이후 교사 Google 로그인·관리자 페이지·허용 목록·승인 요청을 추가([`TEACHER_AUTH_PLAN.md`](./TEACHER_AUTH_PLAN.md)): 규칙 테스트 83개·에뮬레이터 E2E 4개 통과, 운영 프로젝트 `mogaksil-study-room`에 배포. 실시간 방 서버 비용 최적화([`BACKEND_COST_OPTIMIZATION.md`](./BACKEND_COST_OPTIMIZATION.md)) 적용 |
 | Phase 3 품질·접근성 | 완료 | 품질 거버너, axe 위반 0, 320px·200% 확대 대응, 키보드 흐름 검증 |
 | Phase 3 배포 | 완료 | GitHub 저장소 생성·푸시·GitHub Actions Pages 배포 |
 

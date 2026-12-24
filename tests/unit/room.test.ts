@@ -12,7 +12,13 @@ import {
   normalizeRoomName,
   validateRoomName,
 } from '../../src/realtime/code';
-import { buildMyPresence, effectiveRemainingSec, presenceSignature } from '../../src/realtime/presence';
+import {
+  buildMyPresence,
+  effectiveRemainingSec,
+  presenceChangeSignature,
+  presenceSignature,
+  selectRoomKeeper,
+} from '../../src/realtime/presence';
 import type { RoomPeer, RoomUiState } from '../../src/realtime/types';
 
 const T0 = new Date(2026, 11, 24, 19, 0, 0).getTime();
@@ -40,6 +46,7 @@ function peer(overrides: Partial<RoomPeer> = {}): RoomPeer {
     accessory: 2,
     seatId: 'r0c0',
     status: 'focusing',
+    paused: false,
     remainingSec: 120,
     todayFocusMin: 50,
     updatedAt: T0,
@@ -111,6 +118,9 @@ describe('presence: 남은 시간 보간과 내 상태 계산', () => {
     expect(effectiveRemainingSec(base, T0 + 10 * MIN)).toBe(0);
     expect(effectiveRemainingSec({ ...base, status: 'away' }, T0)).toBe(0);
     expect(effectiveRemainingSec({ status: 'break', remainingSec: 60 }, T0 + 5000)).toBe(60);
+    // 일시정지 중이면 시간이 흘러도 줄지 않는다
+    expect(effectiveRemainingSec({ ...base, paused: true }, T0 + 30_000)).toBe(120);
+    expect(effectiveRemainingSec({ status: 'break', paused: true, remainingSec: 60, receivedAt: T0 }, T0 + 30_000)).toBe(60);
   });
 
   it('타이머가 없거나 자리 비움이면 away로 보낸다', () => {
@@ -163,6 +173,80 @@ describe('presence: 남은 시간 보간과 내 상태 계산', () => {
     expect(presenceSignature(a)).not.toBe(presenceSignature(b));
     expect(presenceSignature(a)).not.toBe(presenceSignature(c));
   });
+
+  it('presenceChangeSignature는 남은 시간 초 변화만으로는 달라지지 않는다', () => {
+    const s = stateWith({ active: startFocus(T0, 25) });
+    const a = buildMyPresence(s, T0, { hidden: false, idleMs: 0 });
+    const b = buildMyPresence(s, T0 + 3000, { hidden: false, idleMs: 0 });
+    expect(presenceChangeSignature(a)).toBe(presenceChangeSignature(b));
+    expect(presenceChangeSignature(null)).toBe('');
+    const away = buildMyPresence(s, T0, { hidden: true, idleMs: 0 });
+    const awayIdle = buildMyPresence(stateWith(), T0, { hidden: false, idleMs: 0 });
+    expect(presenceChangeSignature(a)).not.toBe(presenceChangeSignature(away));
+    expect(presenceChangeSignature(away)).toBe(presenceChangeSignature(awayIdle));
+  });
+
+  it('presenceChangeSignature는 상태·좌석·꾸미기·오늘 집중이 바뀌면 달라진다', () => {
+    const base = stateWith().profile!;
+    const s = stateWith({
+      active: startFocus(T0, 25),
+      profile: { ...base, seatId: 'r0c0', accessory: 1 },
+    });
+    const a = buildMyPresence(s, T0, { hidden: false, idleMs: 0 });
+    const moved = buildMyPresence(
+      { ...s, profile: { ...base, seatId: 'r0c1', accessory: 1 } },
+      T0,
+      { hidden: false, idleMs: 0 },
+    );
+    const accessorized = buildMyPresence(
+      { ...s, profile: { ...base, seatId: 'r0c0', accessory: 2 } },
+      T0,
+      { hidden: false, idleMs: 0 },
+    );
+    const paused = pause(startFocus(T0, 25), T0 + 1000);
+    const pausedDraft = buildMyPresence(stateWith({ active: paused }), T0 + 1000, {
+      hidden: false,
+      idleMs: 0,
+    });
+    expect(presenceChangeSignature(a)).not.toBe(presenceChangeSignature(moved));
+    expect(presenceChangeSignature(a)).not.toBe(presenceChangeSignature(accessorized));
+    expect(presenceChangeSignature(a)).not.toBe(presenceChangeSignature(pausedDraft));
+    const completed: Session = {
+      id: 's1',
+      date: '2026-12-24',
+      startedAt: T0 - 30 * MIN,
+      endedAt: T0 - 5 * MIN,
+      plannedMin: 25,
+      focusMin: 30,
+      completed: true,
+      mode: 'focus',
+    };
+    const withSession = buildMyPresence(stateWith({ sessions: [completed], active: startFocus(T0, 25) }), T0, {
+      hidden: false,
+      idleMs: 0,
+    });
+    expect(presenceChangeSignature(a)).not.toBe(presenceChangeSignature(withSession));
+  });
+});
+
+describe('presence: 방 담당자(keeper) 선택', () => {
+  it('호스트가 활동 중이면 호스트가 담당한다', () => {
+    expect(
+      selectRoomKeeper('host', { host: 'focusing', a: 'focusing', b: 'away' }),
+    ).toBe('host');
+  });
+
+  it('호스트가 자리 비움이거나 없으면 활동 중인 참여자 중 uid가 가장 작은 사람이 맡는다', () => {
+    expect(selectRoomKeeper('host', { host: 'away', b: 'focusing', a: 'break' })).toBe('a');
+    expect(selectRoomKeeper('host', { c: 'focusing', b: 'focusing' })).toBe('b');
+    expect(selectRoomKeeper('host', { host: 'away', z: 'focusing' })).toBe('z');
+  });
+
+  it('모두 자리 비움이면 호스트가 맡고, 아무도 없으면 null이다', () => {
+    expect(selectRoomKeeper('host', { host: 'away', a: 'away' })).toBe('host');
+    expect(selectRoomKeeper('host', { a: 'away', b: 'away' })).toBe('a');
+    expect(selectRoomKeeper('host', {})).toBeNull();
+  });
 });
 
 describe('selectors: 실제 참여자와 연습 친구 섞기', () => {
@@ -183,6 +267,17 @@ describe('selectors: 실제 참여자와 연습 친구 섞기', () => {
     expect(virtuals).toHaveLength(5); // 6 - 실제 1명
     expect(occupants.get('r3c5')?.isMe).toBe(true);
     expect(virtuals.some((o) => o.seatId === 'r0c0')).toBe(false);
+  });
+
+  it('일시정지 중인 참여자는 시간이 흐르지 않고 일시정지로 표시된다', () => {
+    const state = stateWith({ room: roomWith([peer({ paused: true, status: 'focusing', remainingSec: 120 })]) });
+    const occ = buildSeatOccupants(state, T0 + 60_000).get('r0c0');
+    expect(occ).toMatchObject({ statusLabel: '일시정지', remainingSec: 120 });
+    const breakPaused = buildSeatOccupants(
+      stateWith({ room: roomWith([peer({ uid: 'bp', seatId: 'r0c1', paused: true, status: 'break', remainingSec: 60 })]) }),
+      T0 + 60_000,
+    ).get('r0c1');
+    expect(breakPaused).toMatchObject({ statusLabel: '휴식 일시정지', remainingSec: 60 });
   });
 
   it('자리 비움 참여자는 "자리 비움"으로 표시하고 남은 시간이 0이다', () => {

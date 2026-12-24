@@ -60,7 +60,15 @@ export function buildSeatOccupants(state: AppState, now: number): Map<string, Se
       accessory: peer.accessory ?? 0,
       status: peer.status,
       statusLabel:
-        peer.status === 'focusing' ? '집중 중' : peer.status === 'break' ? '휴식 중' : '자리 비움',
+        peer.status === 'focusing'
+          ? peer.paused
+            ? '일시정지'
+            : '집중 중'
+          : peer.status === 'break'
+            ? peer.paused
+              ? '휴식 일시정지'
+              : '휴식 중'
+            : '자리 비움',
       remainingSec: effectiveRemainingSec(peer, now),
     });
   }

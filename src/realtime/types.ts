@@ -10,6 +10,7 @@ export type PresenceDraft = {
   accessory: number;
   seatId: string;
   status: RoomStatus;
+  paused: boolean;
   remainingSec: number;
   todayFocusMin: number;
 };

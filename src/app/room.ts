@@ -1,7 +1,7 @@
 import { seatLabel } from '../domain/seats';
 import { isRealtimeConfigured } from '../realtime/config';
 import { isValidRoomCode, normalizeRoomCode, validateRoomName } from '../realtime/code';
-import { buildMyPresence, presenceSignature } from '../realtime/presence';
+import { buildMyPresence, presenceChangeSignature } from '../realtime/presence';
 import {
   ROOM_REACTION_COOLDOWN_MS,
   type CreateResult,
@@ -18,8 +18,11 @@ import type { AppController } from './controller';
 import type { AppState } from './store';
 
 const ROOM_SESSION_KEY = 'mogaksil:room:v1';
-const PRESENCE_REFRESH_MS = 15_000;
-const CLEANUP_INTERVAL_MS = 5 * 60_000;
+// 20초마다 상태를 점검하지만, 서버에는 의미 있게 바뀌었거나 5분이 지났을 때만 쓴다.
+const PRESENCE_CHECK_MS = 20_000;
+const PRESENCE_REFRESH_MS = 5 * 60_000;
+// 만료 방 정리는 교사 화면에서만 10분마다 한다(학생 입장마다 전체 목록을 읽지 않게).
+const CLEANUP_INTERVAL_MS = 10 * 60_000;
 
 type ActiveSession = {
   token: number;
@@ -41,6 +44,8 @@ let cleanupTimer: ReturnType<typeof setInterval> | null = null;
 let publishTimer: ReturnType<typeof setTimeout> | null = null;
 let lastActivity = Date.now();
 let lastSignature = '';
+let lastPresenceWriteAt = 0;
+let pendingForce = false;
 let lastReactionAt = 0;
 let joining = false;
 let pendingJoinCode: string | null = null;
@@ -96,17 +101,25 @@ function emitPresence(force = false): void {
   const now = Date.now();
   const draft = buildMyPresence(state, now, { hidden: document.hidden, idleMs: now - lastActivity });
   if (!draft) return;
-  const signature = presenceSignature(draft);
-  if (!force && signature === lastSignature) return;
+  // 남은 시간(초) 변화는 상대가 받은 시각 이후 스스로 줄여 계산하므로 쓰기 판단에서 뺀다.
+  const signature = presenceChangeSignature(draft);
+  const changed = signature !== lastSignature;
+  const dueRefresh = draft.status !== 'away' && now - lastPresenceWriteAt >= PRESENCE_REFRESH_MS;
+  if (!force && !changed && !dueRefresh) return;
   lastSignature = signature;
+  lastPresenceWriteAt = now;
   void svc.updatePresence(draft);
 }
 
-function schedulePublish(delay = 250): void {
+/** force: 타이머 시작·일시정지·재개·종료처럼 상태 전환을 바로 알려야 할 때 */
+function schedulePublish(delay = 250, force = false): void {
+  if (force) pendingForce = true;
   if (publishTimer !== null) return;
   publishTimer = setTimeout(() => {
     publishTimer = null;
-    emitPresence();
+    const shouldForce = pendingForce;
+    pendingForce = false;
+    emitPresence(shouldForce);
   }, delay);
 }
 
@@ -118,6 +131,8 @@ function clearSessionLocal(toastMessage?: string, removeSaved = true): void {
     publishTimer = null;
   }
   lastSignature = '';
+  lastPresenceWriteAt = 0;
+  pendingForce = false;
   const controller = controllerRef;
   if (controller?.store.getState().room) controller.store.setState({ room: null });
   if (removeSaved) {
@@ -239,8 +254,11 @@ async function joinInternal(
     }
     activeSession = session;
     session.seatId = result.seatId;
-    lastSignature = '';
     lastReactionAt = 0;
+    pendingForce = false;
+    // joinRoom이 이미 내 presence(좌석 포함)를 썼으므로 같은 내용을 한 번 더 쓰지 않는다.
+    lastSignature = presenceChangeSignature({ ...draft, seatId: result.seatId });
+    lastPresenceWriteAt = Date.now();
     if (state.profile.seatId !== result.seatId) controller.chooseSeat(result.seatId);
     const roomState: RoomUiState = {
       code: result.code,
@@ -267,7 +285,6 @@ async function joinInternal(
         controller.announce('방에 들어왔어요. 조용히 함께 공부해요.');
       }
     }
-    emitPresence(true);
     return result;
   } catch (error) {
     return { ok: false, reason: 'error', message: errorText(error) };
@@ -322,13 +339,11 @@ function handleStoreChange(state: AppState, prev: AppState): void {
     return;
   }
   if (state.room && activeSession) {
-    if (
-      state.active !== prev.active ||
-      state.profile !== prev.profile ||
-      state.sessions !== prev.sessions ||
-      state.settings !== prev.settings
-    ) {
-      schedulePublish(180);
+    if (state.active !== prev.active) {
+      // 시작·일시정지·재개·휴식·완료는 남은 시간이 같아도 상대 화면이 멈춰야 하므로 바로 보낸다.
+      schedulePublish(180, true);
+    } else if (state.profile !== prev.profile || state.sessions !== prev.sessions) {
+      schedulePublish(250);
     }
   }
 }
@@ -373,7 +388,7 @@ export const roomManager = {
         'pointerdown',
         () => {
           markActivity();
-          schedulePublish(300);
+          schedulePublish(500);
         },
         { passive: true, capture: true },
       );
@@ -381,7 +396,7 @@ export const roomManager = {
         'keydown',
         () => {
           markActivity();
-          schedulePublish(300);
+          schedulePublish(500);
         },
         true,
       );
@@ -390,13 +405,16 @@ export const roomManager = {
         schedulePublish(120);
       });
     }
-    presenceTimer = setInterval(() => emitPresence(true), PRESENCE_REFRESH_MS);
-    cleanupTimer = setInterval(() => {
-      void roomManager.cleanupExpired();
-    }, CLEANUP_INTERVAL_MS);
-    window.setTimeout(() => {
-      void roomManager.cleanupExpired();
-    }, 4000);
+    presenceTimer = setInterval(() => emitPresence(false), PRESENCE_CHECK_MS);
+    // 학생 모드에서는 서버 전체 방 목록을 읽는 만료 정리를 하지 않는다.
+    if (controller.store.getState().access.mode !== 'guest') {
+      cleanupTimer = setInterval(() => {
+        void roomManager.cleanupExpired();
+      }, CLEANUP_INTERVAL_MS);
+      window.setTimeout(() => {
+        void roomManager.cleanupExpired();
+      }, 4000);
+    }
     if (controller.store.getState().profile && pendingJoinCode) void attemptAutoJoin();
   },
 

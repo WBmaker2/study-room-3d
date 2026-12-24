@@ -10,6 +10,7 @@
 - v2 개선 구현 계획: [`docs/IMPROVEMENT_PLAN_V2.md`](docs/IMPROVEMENT_PLAN_V2.md)
 - Firebase 실시간 방 계획·구현(Phase 2): [`docs/FIREBASE_BACKEND_PLAN.md`](docs/FIREBASE_BACKEND_PLAN.md)
 - 교사 Google 로그인·관리자 페이지 계획·결과: [`docs/TEACHER_AUTH_PLAN.md`](docs/TEACHER_AUTH_PLAN.md)
+- 백엔드 사용 비용 최적화: [`docs/BACKEND_COST_OPTIMIZATION.md`](docs/BACKEND_COST_OPTIMIZATION.md)
 - 관리자 페이지(운영): <https://wbmaker2.github.io/study-room-3d/admin.html> (관리자 `ketarou85@gmail.com`)
 - 업데이트 내역: [`docs/UPDATELOG.md`](docs/UPDATELOG.md) (앱 안에서도 온보딩·설정 → **업데이트 내역**)
 
@@ -69,22 +70,22 @@ npm run preview        # 빌드 결과 미리보기 (http://127.0.0.1:4180)
 
 ```bash
 npm run typecheck      # TypeScript 검사
-npm run test           # Vitest 단위 테스트 (15개 파일, 156개)
+npm run test           # Vitest 단위 테스트 (15개 파일, 162개)
 npx playwright install chromium   # 최초 1회
 npm run e2e            # Playwright E2E 20개 (빌드 + preview 자동 기동)
 npm run size           # 전송 예산 검사 (dist/ 필요)
 
 # Firebase 교사 로그인·관리자·방 검증 (에뮬레이터: Java 21+·firebase-tools 15.38.1 권장, 최신 도구는 Java 25+ 필요)
 npm run dev:emulator   # .env.emulator 설정으로 개발 서버 (auth 9099·database 9000)
-npm run test:rules     # RTDB 보안 규칙 테스트 80개 (에뮬레이터 자동 기동)
+npm run test:rules     # RTDB 보안 규칙 테스트 83개 (에뮬레이터 자동 기동)
 npm run e2e:rooms      # 교사 Google 로그인·관리자 승인·방 흐름 E2E 4개 (에뮬레이터)
 ```
 
-- **단위 테스트**: 타이머 상태 기계·복구, 세션·streak·최근 7일, 주간 통계·주간 연속·4주 히트맵·월간 통계, 화분·열매·책, 닉네임, 저장 어댑터, 가상 친구 순환, 품질 거버너(p95·저사양), 백업·기록 코드, 컨트롤러 액션(자동 좌석·목표·알림·백업), 방 코드·presence 보간·실제 참여자/연습 친구 좌석 혼합, 관리자 이메일·이메일 키·허용 목록·승인 요청 메일 문구, 업데이트 내역 파서
+- **단위 테스트**: 타이머 상태 기계·복구, 세션·streak·최근 7일, 주간 통계·주간 연속·4주 히트맵·월간 통계, 화분·열매·책, 닉네임, 저장 어댑터, 가상 친구 순환, 품질 거버너(p95·저사양), 백업·기록 코드, 컨트롤러 액션(자동 좌석·목표·알림·백업), 방 코드·presence 보간·일시정지·쓰기 서명·방 담당자 선택·실제 참여자/연습 친구 좌석 혼합, 관리자 이메일·이메일 키·허용 목록·승인 요청 메일 문구, 업데이트 내역 파서
 - **E2E**: 3D 입장, 가짜 시계 25분 완료·기록·화분·새로고침 유지, 수동 종료 50% 기준, 2D 타이머·새로고침, WebGL 비활성 2D 자동 시작, 오프라인 재열기, 키보드 전용 흐름, 기록 모달 포커스 복원, 설정·데이터 초기화, 모션 줄이기, axe 접근성 검사 + 자동 좌석·자리 바꾸기, 오늘의 목표(칠판·발표 모드·지우기), 명령 팔레트·Space 단축키, 휴식 가이드, 주간 목표·히트맵·리포트 PNG 다운로드, 백업 파일·기록 코드·불러오기, 다크+고대비+큰 글자 axe, 알림 설정, 모바일 390px
 - **에뮬레이터 E2E 4개**: ① 미승인 Google 로그인 → "관리자에게 사용 권한을 요청하겠습니까?" → 취소/요청 → 관리자 페이지 대기 목록 → 승인 → 교사 화면 자동 열림, ② 관리자만 관리자 페이지 이용·교사 등록/해제 즉시 반영·등록 해제 후 재로그인 시 요청 알림, ③ 관리자 교사 방 생성(코드·QR) → 학생 방 링크 입장·좌석 충돌 안내 → 상태·집중 시간 → 응원 말풍선·10초 제한 → 익명 번호 보기 → 잠금 후 학생 입장 차단 → 방 닫기, ④ 관리자 페이지에서 등록한 교사가 방 생성 → 학생 입장·자리 고정·퇴장 → 없는 방·잘못된 방 링크 차단. 로그인·관리자·거절 화면 axe 위반 0
-- **규칙 테스트(에뮬레이터)**: 관리자만 교사 등록·승인 요청 전체 읽기, 교사는 자기 등록만 읽기, 미승인·익명의 방 생성 거부, 승인 취소 즉시 생성 거부, 방·인덱스 생성·좌석·presence·잠금·반응·하트비트·호스트만 닫기 등 80개
-- **예산**: 앱 셸 + 3D + 방·교사 로그인·관리자(지연 포함) gzip 합계 500KB 이하, 사운드 원본 합계 500KB 이하 (현재 각각 약 314KB·471KB)
+- **규칙 테스트(에뮬레이터)**: 관리자만 교사 등록·승인 요청 전체 읽기, 교사는 자기 등록만 읽기, 미승인·익명의 방 생성 거부, 승인 취소 즉시 생성 거부, 방·인덱스 생성·좌석·presence(일시정지 포함)·잠금·반응·하트비트·호스트만 닫기 등 83개
+- **예산**: 앱 셸 + 3D + 방·교사 로그인·관리자(지연 포함) gzip 합계 500KB 이하, 사운드 원본 합계 500KB 이하 (현재 각각 약 315KB·471KB)
 
 ## 폴더 구조
 
@@ -103,7 +104,7 @@ study-room-3d/
 │   ├── gen_icons.py           # 아이콘 생성 (Pillow)
 │   ├── gen_sounds.py          # 배경음 합성 (numpy + ffmpeg)
 │   ├── check-budget.mjs       # gzip·사운드 용량 예산 검사
-│   └── test-room-rules.mjs    # RTDB 보안 규칙 테스트 80개
+│   └── test-room-rules.mjs    # RTDB 보안 규칙 테스트 83개
 ├── src/
 │   ├── main.ts                # 부트스트랩·입장 경로(교사 로그인/학생 방 링크/로컬)·화면 전환·PWA
 │   ├── auth/                  # 관리자·이메일 키·승인 요청 메일(순수), Firebase 런타임·접근 감시
@@ -128,7 +129,7 @@ study-room-3d/
 │   ├── styles/admin.css       # 관리자 페이지 전용 스타일
 │   └── styles/main.css        # Organic 테마 토큰·로그인 게이트·반응형·모션 줄이기
 ├── tests/
-│   ├── unit/                  # Vitest 15개 파일 156개 (access.test.ts 포함)
+│   ├── unit/                  # Vitest 15개 파일 162개 (access.test.ts 포함)
 │   ├── e2e/                   # Playwright 20개 (로컬 모드: study-room·improvements)
 │   └── rooms/                 # 에뮬레이터 E2E 4개 (교사 로그인·관리자·방, helpers.ts)
 ├── docs/                      # 설계·구현·v2·Firebase·교사 로그인 계획·업데이트 내역
@@ -190,6 +191,7 @@ BASE_PATH=/study-room-3d/ npm run build && npm run preview
 - 교사(방장) 화면: 코드·QR 크게 보기, 참여 인원, 오늘 함께한 집중 합계, 익명 번호 보기(이 기기에서만), 방 잠금, 방 닫기(2차 확인)
 - 오프라인 폴백: 연결이 끊기면 실제 참여자를 숨기고 혼자 모드로 계속, 복귀 시 재입장. 방이 닫히면 혼자 모드로 전환
 - 방 만들기·교사 화면은 관리자가 등록한 교사(Google 로그인)만 쓸 수 있고, 학생은 익명으로 참여합니다. 24명 정원, 방 코드 원문 대신 SHA-256 해시를 DB 키로 사용
+- **서버 사용 최적화**: 타이머 중 클릭·입력으로 presence를 다시 쓰지 않고 실제 상태 변화·5분 보정에만 씁니다. 방마다 담당자 한 명만 4분마다 활동 시각을 갱신·1분마다 반응을 정리하고, 입장 시 좌석 목록만 읽어 빈 자리·정원을 확인합니다. 만료 방 정리는 교사 화면에서만 10분마다 합니다(상세: [`docs/BACKEND_COST_OPTIMIZATION.md`](docs/BACKEND_COST_OPTIMIZATION.md))
 - 운영 Firebase 프로젝트: `mogaksil-study-room` (RTDB asia-southeast1, Google·익명 인증·교사 허용 목록 규칙 배포됨). GitHub Pages 배포 빌드는 저장소 Variables의 `VITE_FIREBASE_*` 값으로 방·교사 로그인 기능을 켜며, 값이 없는 빌드는 기존처럼 로컬 모드로만 동작합니다.
 
 - 상세 계획·구조: [`docs/FIREBASE_BACKEND_PLAN.md`](docs/FIREBASE_BACKEND_PLAN.md)

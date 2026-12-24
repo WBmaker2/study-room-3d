@@ -16,6 +16,7 @@ import { ensureRoomUser, getFirebaseRuntimeSync } from '../auth/firebase-runtime
 import { allSeatIds, isValidSeatId } from '../domain/seats';
 import type { FirebaseWebConfig } from './config';
 import { generateRoomCode, hashRoomCode, isValidRoomCode, normalizeRoomCode } from './code';
+import { selectRoomKeeper } from './presence';
 import {
   MAX_ROOM_MEMBERS,
   ROOM_IDLE_TTL_MS,
@@ -32,8 +33,11 @@ import {
   type RoomService,
 } from './types';
 
-const HEARTBEAT_MS = 45_000;
-const PRUNE_MS = 20_000;
+// 방 하나당 lastSeenAt(자동 정리 기준)은 담당자 한 명만 4분마다 갱신한다.
+const TOUCH_CHECK_MS = 60_000;
+const ROOM_TOUCH_INTERVAL_MS = 4 * 60_000;
+// 반응 정리도 담당자 한 명만 1분마다 한다.
+const PRUNE_MS = 60_000;
 
 function str(v: unknown, fallback = ''): string {
   return typeof v === 'string' ? v : fallback;
@@ -70,6 +74,7 @@ function parsePeer(uid: string, raw: unknown, receivedAt: number): RoomPeer | nu
     accessory: Math.min(2, Math.max(0, Math.round(num(r.accessory, 0)))),
     seatId: r.seatId,
     status,
+    paused: r.paused === true,
     remainingSec: Math.max(0, Math.round(num(r.remainingSec, 0))),
     todayFocusMin: Math.max(0, Math.round(num(r.todayFocusMin, 0))),
     updatedAt: num(r.updatedAt, receivedAt),
@@ -112,6 +117,7 @@ function presenceWrite(me: PresenceDraft): Record<string, unknown> {
     accessory: Math.min(2, Math.max(0, Math.round(me.accessory))),
     seatId: me.seatId,
     status: me.status,
+    paused: me.paused === true,
     remainingSec: Math.min(5400, Math.max(0, Math.round(me.remainingSec))),
     todayFocusMin: Math.min(1440, Math.max(0, Math.round(me.todayFocusMin))),
     updatedAt: serverTimestamp(),
@@ -122,6 +128,8 @@ type ActiveRoom = {
   hash: string;
   code: string;
   seatId: string;
+  keeperUid: string | null;
+  lastTouchAt: number;
   unsubs: Array<() => void>;
   timers: Array<ReturnType<typeof setInterval>>;
   events: RoomEvents;
@@ -151,14 +159,16 @@ export async function createFirebaseRoomService(_config: FirebaseWebConfig): Pro
   const indexRoot = () => ref(db, 'roomIndex');
   const indexRef = (hash: string) => ref(db, `roomIndex/${hash}`);
 
-  const touchLastSeen = async (hash: string): Promise<void> => {
+  const touchLastSeen = async (hash: string): Promise<boolean> => {
     try {
       await update(ref(db), {
         [`rooms/${hash}/meta/lastSeenAt`]: serverTimestamp(),
         [`roomIndex/${hash}/lastSeenAt`]: serverTimestamp(),
       });
+      return true;
     } catch {
-      // 오프라인·권한 문제는 다음 하트비트에 다시 시도
+      // 오프라인·권한 문제는 다음 확인 주기에 다시 시도
+      return false;
     }
   };
 
@@ -211,6 +221,17 @@ export async function createFirebaseRoomService(_config: FirebaseWebConfig): Pro
     await remove(seatRef(room.hash, room.seatId)).catch(() => undefined);
   };
 
+  /** 지금 이 클라이언트가 방 담당자(keeper)일 때만 4분 간격으로 lastSeenAt을 갱신한다. */
+  const maybeTouch = (room: ActiveRoom): void => {
+    if (disposed || active !== room || room.keeperUid !== uid) return;
+    const now = Date.now();
+    if (room.lastTouchAt > 0 && now - room.lastTouchAt < ROOM_TOUCH_INTERVAL_MS) return;
+    room.lastTouchAt = now;
+    void touchLastSeen(room.hash).then((ok) => {
+      if (!ok && active === room && room.lastTouchAt === now) room.lastTouchAt = 0;
+    });
+  };
+
   const service: RoomService = {
     uid,
 
@@ -219,8 +240,7 @@ export async function createFirebaseRoomService(_config: FirebaseWebConfig): Pro
         const code = generateRoomCode();
         const hash = await hashRoomCode(code);
         try {
-          const exists = await get(metaRef(hash));
-          if (exists.exists()) continue;
+          // 대부분 겹치지 않으므로 미리 읽지 않고 바로 만든다(규칙이 중복 생성을 막는다).
           await set(metaRef(hash), {
             name,
             hostUid: uid,
@@ -238,7 +258,8 @@ export async function createFirebaseRoomService(_config: FirebaseWebConfig): Pro
         } catch (error) {
           if (isPermissionError(error)) {
             const again = await get(metaRef(hash)).catch(() => null);
-            if (again?.exists()) continue; // 코드 충돌 → 새 코드로 재시도
+            if (again?.exists()) continue; // 드문 코드 충돌 → 새 코드로 시도
+            return { ok: false, message: friendlyError(error) };
           }
           if (attempt === 4) return { ok: false, message: friendlyError(error) };
         }
@@ -263,20 +284,17 @@ export async function createFirebaseRoomService(_config: FirebaseWebConfig): Pro
             message: '그 코드의 방을 찾지 못했어요. 코드를 다시 확인해 주세요.',
           };
         }
-        const [ownSnap, presSnap, seatSnap] = await Promise.all([
-          get(presenceRef(hash, uid)),
-          get(presenceRoot(hash)),
-          get(seatsRoot(hash)),
-        ]);
-        const own = parsePeer(uid, ownSnap.val(), Date.now());
-        if (meta.locked && meta.hostUid !== uid && !own) {
-          return { ok: false, reason: 'locked', message: '방이 잠겨 있어요. 선생님께 다시 열어 달라고 해요.' };
-        }
-        const presenceValues = (presSnap.val() ?? {}) as Record<string, unknown>;
-        if (!own && Object.keys(presenceValues).length >= MAX_ROOM_MEMBERS) {
-          return { ok: false, reason: 'full', message: '방이 가득 찼어요 (최대 24명).' };
+        // 잠긴 방은 기존 참여자인지 확인하기 위해 내 presence만 읽는다(열린 방은 읽지 않음).
+        if (meta.locked && meta.hostUid !== uid) {
+          const ownSnap = await get(presenceRef(hash, uid));
+          const own = parsePeer(uid, ownSnap.val(), Date.now());
+          if (!own) {
+            return { ok: false, reason: 'locked', message: '방이 잠겨 있어요. 선생님께 다시 열어 달라고 해요.' };
+          }
         }
 
+        // 좌석 목록 하나만 읽어 빈 자리와 정원을 함께 판단한다(전체 presence 다운로드 제거).
+        const seatSnap = await get(seatsRoot(hash));
         const seatValues = (seatSnap.val() ?? {}) as Record<string, unknown>;
         const takenByOthers = (values: Record<string, unknown>) =>
           new Set(
@@ -285,6 +303,9 @@ export async function createFirebaseRoomService(_config: FirebaseWebConfig): Pro
               .map(([k]) => k),
           );
         const taken = takenByOthers(seatValues);
+        if (taken.size >= MAX_ROOM_MEMBERS) {
+          return { ok: false, reason: 'full', message: '방이 가득 찼어요 (최대 24명).' };
+        }
         let fallbackSeat = false;
         let candidate: string | null =
           isValidSeatId(me.seatId) && !taken.has(me.seatId) ? me.seatId : null;
@@ -338,6 +359,8 @@ export async function createFirebaseRoomService(_config: FirebaseWebConfig): Pro
           hash,
           code: normalized,
           seatId: claimed,
+          keeperUid: null,
+          lastTouchAt: 0,
           unsubs: [],
           timers: [],
           events,
@@ -358,12 +381,18 @@ export async function createFirebaseRoomService(_config: FirebaseWebConfig): Pro
               if (active !== room) return;
               const value = (snap.val() ?? {}) as Record<string, unknown>;
               const receivedAt = Date.now();
+              const statuses: Record<string, string> = {};
               const peers: RoomPeer[] = [];
               for (const [key, raw] of Object.entries(value)) {
-                if (key === uid) continue;
                 const peer = parsePeer(key, raw, receivedAt);
-                if (peer) peers.push(peer);
+                if (!peer) continue;
+                statuses[key] = peer.status;
+                if (key === uid) continue;
+                peers.push(peer);
               }
+              const keeper = selectRoomKeeper(meta.hostUid, statuses);
+              room.keeperUid = keeper;
+              if (keeper === uid) maybeTouch(room);
               room.events.onPeers(peers);
             }),
           );
@@ -388,18 +417,16 @@ export async function createFirebaseRoomService(_config: FirebaseWebConfig): Pro
           );
           room.timers.push(
             setInterval(() => {
-              if (active === room) void touchLastSeen(hash);
-            }, HEARTBEAT_MS),
+              if (active === room) maybeTouch(room);
+            }, TOUCH_CHECK_MS),
           );
           room.timers.push(
             setInterval(() => {
-              if (active === room) void pruneReactions(hash);
+              if (active === room && room.keeperUid === uid) void pruneReactions(hash);
             }, PRUNE_MS),
           );
         }, 0);
 
-        void touchLastSeen(hash);
-        void pruneReactions(hash);
         return { ok: true, code: normalized, seatId: claimed, fallbackSeat, meta };
       } catch (error) {
         return { ok: false, reason: 'error', message: friendlyError(error) };

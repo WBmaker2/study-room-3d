@@ -77,6 +77,7 @@ function presence(uid, overrides = {}) {
     accessory: 0,
     seatId: 'r0c2',
     status: 'focusing',
+    paused: false,
     remainingSec: 1200,
     todayFocusMin: 25,
     updatedAt: serverTimestamp(),
@@ -220,6 +221,9 @@ await allows('B가 자기 presence 작성', set(presB, presence(B.uid)));
 await denies('C가 B의 presence 작성 시도', set(ref(C.db, `${roomPath}/presence/${B.uid}`), presence(B.uid)));
 await denies('상태 값이 잘못된 presence', set(presB, presence(B.uid, { status: 'dancing' })));
 await denies('남은 시간이 범위를 벗어난 presence', set(presB, presence(B.uid, { remainingSec: 9999 })));
+await denies('paused 값이 불리언이 아닌 presence', set(presB, presence(B.uid, { paused: 'yes' })));
+await allows('일시정지 상태(paused=true) presence', set(presB, presence(B.uid, { paused: true })));
+await allows('paused=false presence로 복귀', set(presB, presence(B.uid, { paused: false })));
 await allows('C가 자기 presence 작성', set(presC, presence(C.uid, { seatId: 'r0c3' })));
 await denies('호스트 A가 아닌 B가 방 잠금 변경', update(ref(B.db, `${roomPath}/meta`), { locked: true }));
 await allows('호스트 A가 방 잠금', update(ref(A.db, `${roomPath}/meta`), { locked: true }));

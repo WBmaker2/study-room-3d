@@ -89,11 +89,13 @@
 | 항목 | 결과 |
 | --- | --- |
 | `npm run typecheck` | 통과 |
-| `npm run test` | 15개 파일 156개 통과 (`access.test.ts` 10개 추가) |
+| `npm run test` | 15개 파일 162개 통과 (비용 최적화 테스트 포함) |
 | `npm run e2e` | 20개 통과 (로컬 모드 기존 흐름 유지) |
-| `npm run test:rules` | 80개 통과 (관리자·교사 허용 목록·승인 요청·승인 취소·권한 없는 생성 거부 포함) |
+| `npm run test:rules` | 83개 통과 (관리자·교사 허용 목록·승인 요청·승인 취소·권한 없는 생성 거부·일시정지 검증 포함) |
 | `npm run e2e:rooms` | 4개 통과 (에뮬레이터 Google 로그인·미승인 요청→관리자 승인→자동 열림·교사 등록/해제 즉시 반영·관리자 페이지 접근 제한·방 흐름; 로그인/관리자/거절 화면 axe 위반 0) |
-| `npm run size` | gzip 합계 314.1KB (예산 500KB), 사운드 471.2KB |
+| `npm run size` | gzip 합계 315.0KB (예산 500KB), 사운드 471.2KB |
+
+> 이어서 실시간 방의 서버 사용 비용 최적화를 적용했습니다. 상세 내용은 [`BACKEND_COST_OPTIMIZATION.md`](./BACKEND_COST_OPTIMIZATION.md)에 있습니다.
 | 운영 Firebase | `mogaksil-study-room`에 Google 로그인 공급자·새 보안 규칙 배포, 승인 도메인 `wbmaker2.github.io`·`localhost`·`127.0.0.1` 등록 |
 | 운영 OAuth 확인 | 운영 빌드에서 Google 로그인 팝업이 `accounts.google.com` 로그인 화면까지 오류 없이 이동함을 확인 |
 
