@@ -1,9 +1,5 @@
-import { getApps, initializeApp } from 'firebase/app';
-import { connectAuthEmulator, getAuth, signInAnonymously } from 'firebase/auth';
 import {
-  connectDatabaseEmulator,
   get,
-  getDatabase,
   limitToLast,
   onDisconnect,
   onValue,
@@ -16,6 +12,7 @@ import {
   set,
   update,
 } from 'firebase/database';
+import { ensureRoomUser, getFirebaseRuntimeSync } from '../auth/firebase-runtime';
 import { allSeatIds, isValidSeatId } from '../domain/seats';
 import type { FirebaseWebConfig } from './config';
 import { generateRoomCode, hashRoomCode, isValidRoomCode, normalizeRoomCode } from './code';
@@ -35,10 +32,8 @@ import {
   type RoomService,
 } from './types';
 
-const APP_NAME = 'mogaksil-rooms';
 const HEARTBEAT_MS = 45_000;
 const PRUNE_MS = 20_000;
-const emulatorConnected = new WeakSet<object>();
 
 function str(v: unknown, fallback = ''): string {
   return typeof v === 'string' ? v : fallback;
@@ -136,34 +131,12 @@ type ActiveRoom = {
  * Firebase(익명 인증 + Realtime Database) 기반 방 서비스.
  * Cloud Functions 없이 RTDB 보안 규칙과 클라이언트 정리만으로 동작한다(무료 Spark 호환).
  */
-export async function createFirebaseRoomService(config: FirebaseWebConfig): Promise<RoomService> {
-  const existing = getApps().find((app) => app.name === APP_NAME);
-  const app =
-    existing ??
-    initializeApp(
-      {
-        apiKey: config.apiKey,
-        authDomain: config.authDomain,
-        databaseURL: config.databaseURL,
-        projectId: config.projectId,
-        appId: config.appId,
-      },
-      APP_NAME,
-    );
-  const auth = getAuth(app);
-  if (config.useEmulator && !(auth as unknown as { emulatorConfig?: unknown }).emulatorConfig) {
-    connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
-  }
-  const db = getDatabase(app);
-  if (config.useEmulator && !emulatorConnected.has(db)) {
-    connectDatabaseEmulator(db, '127.0.0.1', 9000);
-    emulatorConnected.add(db);
-  }
-  let uid = auth.currentUser?.uid ?? '';
-  if (!uid) {
-    const credential = await signInAnonymously(auth);
-    uid = credential.user.uid;
-  }
+export async function createFirebaseRoomService(_config: FirebaseWebConfig): Promise<RoomService> {
+  const runtime = getFirebaseRuntimeSync();
+  if (!runtime) throw new Error('not-configured');
+  const { db } = runtime;
+  // 승인된 교사는 Google 로그인 세션을 그대로 쓰고, 방 코드로 들어온 학생은 익명 세션을 쓴다.
+  const uid = await ensureRoomUser(runtime.auth);
 
   let active: ActiveRoom | null = null;
   let disposed = false;

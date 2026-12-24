@@ -91,12 +91,16 @@ function buildCommands(controller: AppController): Command[] {
       keywords: 'goal 목표 칠판',
       run: () => openGoalDialog(controller),
     },
-    {
-      id: 'room',
-      label: state.room ? '방 상태 보기' : '함께 공부할 방 만들기·입장',
-      keywords: 'room 방 코드 함께 실시간 초대',
-      run: () => openRoomDialog(controller),
-    },
+    ...(state.access.mode === 'guest' && !state.room
+      ? []
+      : [
+          {
+            id: 'room',
+            label: state.room ? '방 상태 보기' : '함께 공부할 방 만들기·입장',
+            keywords: 'room 방 코드 함께 실시간 초대',
+            run: () => openRoomDialog(controller),
+          },
+        ]),
     ...(state.room && state.room.meta.hostUid === state.room.myUid
       ? [
           {

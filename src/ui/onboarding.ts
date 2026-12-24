@@ -197,6 +197,14 @@ export function mountOnboarding(root: HTMLElement, controller: AppController): (
     iconLabel('grid', '2D로 시작'),
   );
 
+  const accessMode = state.access.mode;
+  const fineprint =
+    accessMode === 'teacher'
+      ? 'Google 계정은 승인된 교사 확인에만 쓰고, 공부 기록은 이 기기 안에만 저장돼요.'
+      : accessMode === 'guest'
+        ? '방 코드 링크로 참여한 학생 모드예요. 공부 기록은 이 기기 안에만 저장돼요.'
+        : '계정도 이메일도 필요 없어요. 기록은 이 기기 안에만 저장돼요.';
+
   const form = h(
     'form',
     { class: 'onboarding__form', novalidate: true },
@@ -222,11 +230,7 @@ export function mountOnboarding(root: HTMLElement, controller: AppController): (
       start3d,
       start2d,
     ),
-    h(
-      'p',
-      { class: 'fineprint' },
-      '계정도 이메일도 필요 없어요. 기록은 이 기기 안에만 저장돼요.',
-    ),
+    h('p', { class: 'fineprint' }, fineprint),
     h(
       'p',
       { class: 'fineprint fineprint--soft' },
@@ -311,7 +315,15 @@ export function mountOnboarding(root: HTMLElement, controller: AppController): (
         'div',
         { class: 'onboarding__brand' },
         h('div', { class: 'brand-mark', 'aria-hidden': 'true' }, icon('sprout')),
-        h('p', { class: 'eyebrow' }, '3D 우리 반 자습실'),
+        h(
+          'p',
+          { class: 'eyebrow' },
+          accessMode === 'guest'
+            ? '학생 참여 모드'
+            : accessMode === 'teacher'
+              ? '교사 전용 자습실'
+              : '3D 우리 반 자습실',
+        ),
         h('h1', { id: 'onboarding-title' }, '모각실'),
         h(
           'p',

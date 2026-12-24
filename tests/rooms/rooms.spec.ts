@@ -1,14 +1,8 @@
-import { expect, test, type Page } from '@playwright/test';
-
-async function enter2d(page: Page, nickname: string): Promise<void> {
-  await page.goto('/');
-  await page.getByLabel('닉네임').fill(nickname);
-  await page.getByRole('button', { name: '2D로 시작' }).click();
-  await expect(page.locator('.seat-grid')).toBeVisible();
-}
+import { expect, test } from '@playwright/test';
+import { closeRoomAsHost, enterGuest2d, loginAdmin, loginTeacher2d } from './helpers';
 
 test.describe('모각실 Phase 2 — Firebase 실시간 방 (에뮬레이터)', () => {
-  test('교사가 방을 만들고 학생이 코드로 입장해 상태·반응·잠금·닫기를 함께 쓴다', async ({
+  test('관리자 교사가 방을 만들고 학생이 방 링크로 입장해 상태·반응·잠금·닫기를 함께 쓴다', async ({
     browser,
   }) => {
     const teacherCtx = await browser.newContext({ viewport: { width: 1100, height: 900 } });
@@ -16,8 +10,8 @@ test.describe('모각실 Phase 2 — Firebase 실시간 방 (에뮬레이터)', 
     const teacher = await teacherCtx.newPage();
     const student = await studentCtx.newPage();
 
-    // 1) 교사: 방 만들기 → 교사 화면(코드·QR) 자동 열림
-    await enter2d(teacher, '선생님');
+    // 1) 관리자 계정(ketarou85@gmail.com)으로 교사 로그인 → 방 만들기 → 교사 화면(코드·QR) 자동 열림
+    await loginTeacher2d(teacher, 'ketarou85@gmail.com', '선생님', '관리자');
     await teacher.getByRole('button', { name: '방 만들기·입장' }).click();
     const roomDialog = teacher.locator('dialog.modal--room');
     await expect(roomDialog).toBeVisible();
@@ -32,13 +26,13 @@ test.describe('모각실 Phase 2 — Firebase 실시간 방 (에뮬레이터)', 
     await expect(host.locator('.host-info')).toContainText('참여 1명');
     await expect(teacher.locator('.room-chip')).toContainText('2학년 3반 자습실 · 1명');
 
-    // 2) 학생: ?room=CODE 링크로 들어와 프로필을 만들면 자동 입장
-    await student.goto(`/?room=${code}`);
-    await student.getByLabel('닉네임').fill('친구하나');
-    await student.getByRole('button', { name: '2D로 시작' }).click();
-    await expect(student.locator('.seat-grid')).toBeVisible();
+    // 2) 학생: ?room=CODE 링크로 들어와 프로필을 만들면 자동 입장 (교사 로그인 없음)
+    await enterGuest2d(student, code, '친구하나');
+    await expect(student.locator('.gate')).toHaveCount(0);
     await expect(student.locator('.room-chip')).toContainText('2명', { timeout: 20_000 });
     await expect(student.locator('.toast')).toContainText(/방에 들어왔어요|그 자리는 이미 사용 중/);
+    // 학생 모드에서는 방 만들기 버튼이 보이지 않는다
+    await expect(student.getByRole('button', { name: '방 만들기·입장' })).toBeHidden();
 
     const teacherSeat = await teacher.locator('.seat-card--me').getAttribute('data-seat');
     const studentSeat = await student.locator('.seat-card--me').getAttribute('data-seat');
@@ -70,7 +64,7 @@ test.describe('모각실 Phase 2 — Firebase 실시간 방 (에뮬레이터)', 
     await host.locator('#host-anon').uncheck();
     await expect(host.locator('.host-participants')).toContainText('친구하나');
 
-    // 6) 방 잠금 → 세 번째 학생 입장 거절
+    // 6) 방 잠금 → 세 번째 학생은 방 링크로 들어와도 잠김 안내만 보고 입장하지 못한다
     await host.getByRole('button', { name: '방 잠금' }).click();
     await expect(host.locator('.host-info')).toContainText('잠김');
     await host.locator('.modal__footer').getByRole('button', { name: '닫기', exact: true }).click();
@@ -79,11 +73,9 @@ test.describe('모각실 Phase 2 — Firebase 실시간 방 (에뮬레이터)', 
     const thirdCtx = await browser.newContext({ viewport: { width: 1100, height: 900 } });
     const third = await thirdCtx.newPage();
     await third.goto(`/?room=${code}`);
-    await third.getByLabel('닉네임').fill('늦은친구');
-    await third.getByRole('button', { name: '2D로 시작' }).click();
-    await expect(third.locator('.seat-grid')).toBeVisible();
-    await expect(third.locator('.toast')).toContainText('방이 잠겨 있어요');
-    await expect(third.locator('.room-chip')).toBeHidden();
+    await expect(third.locator('#app')).toContainText('방이 잠겨 있어요', { timeout: 15_000 });
+    await expect(third.locator('.seat-grid')).toHaveCount(0);
+    await expect(third.locator('#nickname')).toHaveCount(0);
     await thirdCtx.close();
 
     // 7) 방 닫기 → 남은 학생은 혼자 모드로 이어서 공부
@@ -108,12 +100,23 @@ test.describe('모각실 Phase 2 — Firebase 실시간 방 (에뮬레이터)', 
     await studentCtx.close();
   });
 
-  test('학생이 코드를 직접 입력해 입장하고, 방에서 나가면 혼자 모드로 돌아온다', async ({
+  test('관리자가 등록한 교사가 방을 만들고, 학생이 링크로 입장·퇴장하며 없는 방 링크는 막힌다', async ({
     browser,
   }) => {
-    const hostCtx = await browser.newContext({ viewport: { width: 1100, height: 900 } });
-    const hostPage = await hostCtx.newPage();
-    await enter2d(hostPage, '방장');
+    // 1) 관리자 페이지에서 교사를 등록한다
+    const adminCtx = await browser.newContext({ viewport: { width: 1100, height: 900 } });
+    const admin = await adminCtx.newPage();
+    await loginAdmin(admin);
+    await admin.locator('#teacher-email').fill('room.teacher@gmail.com');
+    await admin.getByRole('button', { name: '교사 추가' }).click();
+    await expect(admin.locator('#admin-status')).toContainText('교사로 등록했어요');
+    await expect(admin.locator('#teachers-list')).toContainText('room.teacher@gmail.com');
+    await adminCtx.close();
+
+    // 2) 등록된 교사가 방을 만든다
+    const teacherCtx = await browser.newContext({ viewport: { width: 1100, height: 900 } });
+    const hostPage = await teacherCtx.newPage();
+    await loginTeacher2d(hostPage, 'room.teacher@gmail.com', '방장', '담임교사');
     await hostPage.getByRole('button', { name: '방 만들기·입장' }).click();
     const roomDialog = hostPage.locator('dialog.modal--room');
     await roomDialog.locator('#room-name').fill('저녁 자습실');
@@ -123,16 +126,10 @@ test.describe('모각실 Phase 2 — Firebase 실시간 방 (에뮬레이터)', 
     const code = (await host.locator('.host-code').innerText()).trim();
     await host.locator('.modal__footer').getByRole('button', { name: '닫기', exact: true }).click();
 
+    // 3) 학생이 방 링크로 입장한다
     const guestCtx = await browser.newContext({ viewport: { width: 1100, height: 900 } });
     const guest = await guestCtx.newPage();
-    await enter2d(guest, '직접입장');
-    await guest.getByRole('button', { name: '방 만들기·입장' }).click();
-    const guestDialog = guest.locator('dialog.modal--room');
-    await expect(guestDialog).toBeVisible();
-    await guestDialog.locator('#room-code').fill(code.toLowerCase());
-    await expect(guestDialog.locator('#room-code')).toHaveValue(code);
-    await guestDialog.getByRole('button', { name: '코드로 입장하기' }).click();
-    await expect(guestDialog).toBeHidden();
+    await enterGuest2d(guest, code, '직접입장');
     await expect(guest.locator('.room-chip')).toContainText('저녁 자습실 · 2명');
 
     // 방에 있는 동안에는 자리 바꾸기 불가 안내
@@ -141,18 +138,7 @@ test.describe('모각실 Phase 2 — Firebase 실시간 방 (에뮬레이터)', 
     await expect(blocked).toContainText('방에 있는 동안에는 자리를 바꿀 수 없어요');
     await blocked.getByRole('button', { name: '알겠어요' }).click();
 
-    // 잘못된 코드는 안내
-    const otherCtx = await browser.newContext({ viewport: { width: 1100, height: 900 } });
-    const other = await otherCtx.newPage();
-    await enter2d(other, '길잃은친구');
-    await other.getByRole('button', { name: '방 만들기·입장' }).click();
-    const otherDialog = other.locator('dialog.modal--room');
-    await otherDialog.locator('#room-code').fill('ZZZZZZ');
-    await otherDialog.getByRole('button', { name: '코드로 입장하기' }).click();
-    await expect(otherDialog.locator('.form-status').last()).toContainText('방을 찾지 못했어요');
-    await otherCtx.close();
-
-    // 게스트가 나가면 혼자 모드로 복귀, 방장에게서 게스트가 사라짐
+    // 4) 학생이 나가면 혼자 모드로 복귀, 방장에게서 학생이 사라짐
     await guest.locator('.room-chip').click();
     const statusDialog = guest.locator('dialog.modal--room');
     await statusDialog.getByRole('button', { name: '방에서 나가기' }).click();
@@ -160,8 +146,26 @@ test.describe('모각실 Phase 2 — Firebase 실시간 방 (에뮬레이터)', 
     await expect(guest.locator('.toast')).toContainText('방에서 나왔어요');
     await expect(guest.locator('.seat-card--virtual')).toHaveCount(6);
     await expect(hostPage.locator('.seat-card').filter({ hasText: '직접입장' })).toHaveCount(0);
+    await expect(hostPage.locator('.room-chip')).toContainText('저녁 자습실 · 1명');
 
-    await hostCtx.close();
+    // 5) 없는 방 코드·잘못된 방 링크로는 자습실에 들어가지 못한다
+    const missingCtx = await browser.newContext({ viewport: { width: 1100, height: 900 } });
+    const missing = await missingCtx.newPage();
+    await missing.goto('/?room=ZZZZZZ');
+    await expect(missing.locator('.gate__heading')).toHaveText('방을 찾지 못했어요', {
+      timeout: 15_000,
+    });
+    await expect(missing.locator('.seat-grid')).toHaveCount(0);
+    await missing.goto('/?room=bad');
+    await expect(missing.locator('.gate__heading')).toHaveText('방 코드를 확인해 주세요');
+    await expect(missing.locator('.seat-grid')).toHaveCount(0);
+    await missingCtx.close();
+
+    // 정리: 방장이 방을 닫는다
+    await closeRoomAsHost(hostPage);
+    await expect(hostPage.locator('.room-chip')).toBeHidden();
+
+    await teacherCtx.close();
     await guestCtx.close();
   });
 });

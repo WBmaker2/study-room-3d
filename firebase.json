@@ -4,7 +4,11 @@
   },
   "auth": {
     "providers": {
-      "anonymous": true
+      "anonymous": true,
+      "googleSignIn": {
+        "oAuthBrandDisplayName": "모각실",
+        "supportEmail": "ketarou85@gmail.com"
+      }
     }
   },
   "emulators": {

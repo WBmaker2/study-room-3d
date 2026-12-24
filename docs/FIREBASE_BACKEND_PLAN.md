@@ -12,7 +12,7 @@
 
 ---
 
-> **구현 현황 (2026-12-24)**: 이 계획의 1차 구현은 Cloud Functions·App Check 없이 **Realtime Database 보안 규칙 + 클라이언트 정리**로 완료했다(무료 Spark 호환). 방 생성은 클라이언트가 무작위 6자리 코드의 SHA-256 해시 키에 `meta`를 쓰고 `roomIndex`에 시각만 남기며, 방 닫기는 호스트·만료 방 정리는 접속 중인 클라이언트가 `roomIndex`를 보고 수행한다. 아래 Functions·App Check 설명은 Phase 2.1 선택 강화 계획으로 남긴다. 구현 파일: `database.rules.json`, `src/realtime/*`, `src/app/room.ts`, `src/ui/room-dialogs.ts`, `src/ui/host-dialog.ts`. 검증: 규칙 테스트 41개, 방 E2E 2개(에뮬레이터). 운영 프로젝트 `mogaksil-study-room`에 규칙과 익명 인증을 배포했다.
+> **구현 현황 (2026-12-24)**: 이 계획의 1차 구현은 Cloud Functions·App Check 없이 **Realtime Database 보안 규칙 + 클라이언트 정리**로 완료했고, 이어서 **교사 Google 로그인·관리자 페이지·허용 목록·사용 권한 요청**을 같은 Spark 호환 방식으로 추가했다. 교사 Google 로그인·관리자 페이지·승인 요청 메일·보안 규칙 상세는 [`TEACHER_AUTH_PLAN.md`](./TEACHER_AUTH_PLAN.md)에 정리했다. 방 생성은 클라이언트가 무작위 6자리 코드의 SHA-256 해시 키에 `meta`를 쓰고 `roomIndex`에 시각만 남기며, 방 닫기는 호스트·만료 방 정리는 접속 중인 클라이언트가 `roomIndex`를 보고 수행한다. 아래 Functions·App Check 설명은 Phase 2.1 선택 강화 계획으로 남긴다. 구현 파일: `database.rules.json`, `src/realtime/*`, `src/app/room.ts`, `src/ui/room-dialogs.ts`, `src/ui/host-dialog.ts`. 검증: 규칙 테스트 41개, 방 E2E 2개(에뮬레이터). 운영 프로젝트 `mogaksil-study-room`에 규칙과 익명 인증을 배포했다.
 
 ---
 

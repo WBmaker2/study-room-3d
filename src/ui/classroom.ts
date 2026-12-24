@@ -333,6 +333,8 @@ export function mountClassroom(root: HTMLElement, controller: AppController): ()
     } else {
       roomChip.hidden = true;
     }
+    // 방 코드 링크로 들어온 학생 모드에서는 방 만들기 버튼을 숨긴다
+    roomBtn.hidden = state.access.mode === 'guest';
     roomOfflineEl.hidden = !(room && room.connection === 'offline');
 
     const occupants = buildSeatOccupants(state, now);

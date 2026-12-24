@@ -1,5 +1,9 @@
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { defineConfig, loadEnv } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
+
+const rootDir = dirname(fileURLToPath(import.meta.url));
 
 /**
  * 프로덕션 빌드에만 CSP 메타를 넣는다 (개발 서버 HMR이 막히지 않도록).
@@ -13,9 +17,14 @@ function buildCsp(env: Record<string, string | undefined>): string {
   );
   const emulator = env.VITE_FIREBASE_EMULATOR === '1';
   const connect = ["'self'"];
+  const frame = ["'self'"];
+  const script = ["'self'"];
   if (firebaseConfigured) {
+    // Firebase Auth 팝업 로그인이 iframe 연결에 gapi 스크립트를 불러온다
+    script.push('https://apis.google.com');
     if (emulator) {
       connect.push('http://127.0.0.1:9099', 'http://127.0.0.1:9000', 'ws://127.0.0.1:9000');
+      frame.push('http://127.0.0.1:9099');
     } else {
       connect.push(
         'https://identitytoolkit.googleapis.com',
@@ -25,13 +34,18 @@ function buildCsp(env: Record<string, string | undefined>): string {
         'wss://*.firebaseio.com',
         'https://*.firebasedatabase.app',
         'wss://*.firebasedatabase.app',
+        'https://formsubmit.co',
       );
+      // Google 로그인 팝업은 Firebase Auth 도메인에서 열린다
+      const authDomain = env.VITE_FIREBASE_AUTH_DOMAIN;
+      if (authDomain) frame.push(`https://${authDomain}`);
+      frame.push('https://accounts.google.com');
     }
   }
   return (
-    "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; " +
-    "media-src 'self'; worker-src 'self'; manifest-src 'self'; connect-src " +
-    connect.join(' ')
+    `default-src 'self'; script-src ${script.join(' ')}; style-src 'self'; img-src 'self' data: blob:; ` +
+    `media-src 'self'; worker-src 'self'; manifest-src 'self'; ` +
+    `frame-src ${frame.join(' ')}; connect-src ${connect.join(' ')}`
   );
 }
 
@@ -85,7 +99,10 @@ export default defineConfig(({ mode }) => {
         },
         workbox: {
           globPatterns: ['**/*.{js,css,html,svg,png,ico}'],
+          // 관리자 페이지는 항상 최신 빌드로 열리도록 앱 셸 캐시에서 뺀다
+          globIgnores: ['admin.html', 'assets/admin-*.js', 'assets/admin-*.css'],
           navigateFallback: 'index.html',
+          navigateFallbackDenylist: [/\/admin\.html$/],
           cleanupOutdatedCaches: true,
           clientsClaim: true,
           importScripts: ['notification-sw.js'],
@@ -106,6 +123,12 @@ export default defineConfig(({ mode }) => {
     build: {
       target: 'es2022',
       chunkSizeWarningLimit: 650,
+      rollupOptions: {
+        input: {
+          main: resolve(rootDir, 'index.html'),
+          admin: resolve(rootDir, 'admin.html'),
+        },
+      },
     },
   };
 });

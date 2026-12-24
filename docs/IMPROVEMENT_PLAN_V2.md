@@ -151,6 +151,8 @@
 | `npm run size` | gzip 합계 295.1KB(방 코드 포함), 사운드 471.2KB |
 | 운영 배포 | Firebase 프로젝트 `mogaksil-study-room`에 RTDB 규칙·익명 인증 배포, GitHub Pages에 `VITE_FIREBASE_*` 변수로 빌드 |
 
+> **추가 (2026-12-24)**: 교사 Google 로그인·관리자 페이지(`admin.html`, 관리자 `ketarou85@gmail.com`)·교사 허용 목록·미승인 교사 승인 요청(이메일·관리자 대기 목록)·학생 방 링크 제한을 추가했습니다. 단위 15개 파일 156개, 규칙 80개, 로컬 E2E 20개, 에뮬레이터 E2E 4개 통과, gzip 314.1KB. 상세: [`TEACHER_AUTH_PLAN.md`](./TEACHER_AUTH_PLAN.md)
+
 ### 6.2 계획과 달라진 점·남긴 것
 
 - Phase 2는 Cloud Functions·App Check 없이 **RTDB 보안 규칙 + 클라이언트 정리**로 1차 구현했다(무료 Spark 호환). Functions 기반 코드 발급·강한 App Check는 Phase 2.1 강화 항목으로 남긴다.

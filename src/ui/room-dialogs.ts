@@ -135,6 +135,30 @@ export function openRoomDialog(controller: AppController): void {
     return;
   }
 
+  // 2.5) 학생 참여 모드에서 방이 없는 경우: 다시 링크로 들어오도록 안내
+  const isGuest = state.access.mode === 'guest';
+  if (isGuest) {
+    const closeBtn = h('button', { type: 'button', class: 'btn btn--primary' }, iconLabel('check', '알겠어요'));
+    closeBtn.addEventListener('click', () => dialog.close());
+    dialog.append(
+      h(
+        'div',
+        { class: 'modal__header' },
+        h('div', { class: 'modal__eyebrow' }, icon('users'), h('span', {}, '학생 참여 모드')),
+        h('h2', { id: 'room-title' }, '방 코드 링크로 참여해요'),
+        h(
+          'p',
+          { class: 'modal__subtitle' },
+          '방 코드 링크로 들어온 학생은 선생님이 연 방에만 참여할 수 있어요. 선생님이 공유한 링크로 다시 들어와 주세요.',
+        ),
+      ),
+      h('div', { class: 'modal__footer' }, closeBtn),
+    );
+    mountDialog(dialog);
+    closeBtn.focus();
+    return;
+  }
+
   // 3) 방 만들기 / 코드로 입장
   const nameInput = h('input', {
     id: 'room-name',

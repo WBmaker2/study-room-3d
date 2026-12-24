@@ -328,6 +328,64 @@ export function openSettingsDialog(controller: AppController): void {
   );
   resetBtn.addEventListener('click', () => openResetConfirm(controller, dialog));
 
+  // --- 교사 계정(승인된 Google 로그인·학생 참여 모드 안내) ---
+  const access = state.access;
+  let accountSection: HTMLElement | null = null;
+  if (access.mode === 'teacher') {
+    const logoutBtn = h(
+      'button',
+      { type: 'button', class: 'btn btn--outline btn--sm' },
+      iconLabel('close', '로그아웃'),
+    );
+    logoutBtn.addEventListener('click', () => {
+      logoutBtn.disabled = true;
+      void import('../auth/access-service')
+        .then((svc) => svc.signOutCurrent())
+        .catch(() => undefined)
+        .finally(() => {
+          try {
+            sessionStorage.setItem('mogaksil:gate-notice', '로그아웃했어요. 다시 로그인해 주세요.');
+          } catch {
+            // ignore
+          }
+          window.location.reload();
+        });
+    });
+    const accountActions = h('div', { class: 'form-actions-inline' });
+    if (access.isAdmin) {
+      const base = import.meta.env.BASE_URL || '/';
+      const adminLink = h(
+        'a',
+        { class: 'btn btn--outline btn--sm', href: `${base}admin.html`, target: '_blank', rel: 'noopener' },
+        iconLabel('gear', '관리자 페이지'),
+      );
+      accountActions.append(adminLink);
+    }
+    accountActions.append(logoutBtn);
+    accountSection = h(
+      'section',
+      { class: 'form-section', 'aria-labelledby': 'settings-account-title' },
+      h('h3', { id: 'settings-account-title' }, '교사 계정'),
+      h(
+        'p',
+        { class: 'field__hint' },
+        `${access.email ?? ''}${access.isAdmin ? ' (관리자)' : ''} 계정으로 로그인했어요. 관리자가 등록한 Google 계정만 모각실을 이용할 수 있어요.`,
+      ),
+      accountActions,
+    );
+  } else if (access.mode === 'guest') {
+    accountSection = h(
+      'section',
+      { class: 'form-section', 'aria-labelledby': 'settings-account-title' },
+      h('h3', { id: 'settings-account-title' }, '학생 참여 모드'),
+      h(
+        'p',
+        { class: 'field__hint' },
+        '방 코드 링크로 참여한 학생 모드예요. 선생님 계정으로 이용하려면 방 링크 없이 모각실 주소로 들어가 Google 로그인을 해 주세요.',
+      ),
+    );
+  }
+
   const form = h(
     'form',
     { class: 'settings-form', novalidate: true },
@@ -428,6 +486,7 @@ export function openSettingsDialog(controller: AppController): void {
       dataStatus,
       h('div', { class: 'form-actions-inline' }, updatesBtn, diagBtn, resetBtn),
     ),
+    ...(accountSection ? [accountSection] : []),
     h(
       'div',
       { class: 'modal__footer modal__footer--sticky' },
