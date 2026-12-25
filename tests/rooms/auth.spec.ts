@@ -1,8 +1,10 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
-import { loginAdmin, signInWithEmulatorGoogle, startOnboarding2d } from './helpers';
+import { ADMIN_EMAIL, loginAdmin, seedAdmin, signInWithEmulatorGoogle, startOnboarding2d } from './helpers';
 
 test.describe('모각실 — 교사 Google 로그인·관리자 승인 (에뮬레이터)', () => {
+  test.beforeAll(seedAdmin);
+
   test('미승인 교사가 사용 권한을 요청하고, 관리자가 승인하면 자동으로 자습실이 열린다', async ({
     browser,
   }) => {
@@ -23,7 +25,7 @@ test.describe('모각실 — 교사 Google 로그인·관리자 승인 (에뮬�
     await expect(dialog.locator('#access-request-title')).toHaveText(
       '관리자에게 사용 권한을 요청하겠습니까?',
     );
-    await expect(dialog).toContainText('ketarou85@gmail.com');
+    await expect(dialog).toContainText('관리자에게 승인 요청을 보내요');
 
     // 취소하면 승인되지 않은 계정 안내와 다시 요청 버튼이 남는다
     await dialog.getByRole('button', { name: '취소', exact: true }).click();
@@ -77,14 +79,14 @@ test.describe('모각실 — 교사 Google 로그인·관리자 승인 (에뮬�
 
     await admin.goto('/admin.html');
     await expect(admin.locator('#admin-login-title')).toBeVisible();
-    await signInWithEmulatorGoogle(admin, 'ketarou85@gmail.com', '관리자');
+    await signInWithEmulatorGoogle(admin, ADMIN_EMAIL, '관리자');
     await expect(admin.locator('#teachers-list')).toBeVisible({ timeout: 20_000 });
 
     // 잘못된 이메일·관리자 계정 안내
     await admin.locator('#teacher-email').fill('not-an-email');
     await admin.getByRole('button', { name: '교사 추가' }).click();
     await expect(admin.locator('#teacher-email-error')).toContainText('올바른 Google 이메일');
-    await admin.locator('#teacher-email').fill('ketarou85@gmail.com');
+    await admin.locator('#teacher-email').fill(ADMIN_EMAIL);
     await admin.getByRole('button', { name: '교사 추가' }).click();
     await expect(admin.locator('#teacher-email-error')).toContainText('관리자 계정은 항상 허용');
 

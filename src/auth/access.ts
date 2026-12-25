@@ -3,7 +3,15 @@
  * Firebase 보안 규칙(database.rules.json)의 이메일 키 규칙과 같은 방식으로 이메일을 정규화한다.
  */
 
-export const ADMIN_EMAIL = 'ketarou85@gmail.com';
+import { sha256Hex } from './sha256';
+
+/**
+ * 관리자 이메일(소문자)의 SHA-256 값. 주소를 저장소에 남기지 않으려고 값만 두고 화면 구분에만 쓴다.
+ * 실제 권한은 보안 규칙이 `/admins/{emailKey}` 값으로 확인한다. 에뮬레이터 시험에서만 환경 변수로 바꾼다.
+ */
+export const ADMIN_EMAIL_SHA256: string =
+  (import.meta.env.VITE_FIREBASE_EMULATOR === '1' && import.meta.env.VITE_TEST_ADMIN_EMAIL_SHA256) ||
+  '53e4537aafeaab61d48bc4b9ab1e9f3a4bd6c9f816d58005e8383845cd2b627d';
 
 export type TeacherIdentity = {
   uid: string;
@@ -53,8 +61,12 @@ export function isValidTeacherEmail(value: string): boolean {
   return true;
 }
 
-export function isAdminEmail(email: string | null | undefined): boolean {
-  return normalizeEmail(email) === ADMIN_EMAIL;
+export function isAdminEmail(
+  email: string | null | undefined,
+  expectedHash: string = ADMIN_EMAIL_SHA256,
+): boolean {
+  const normalized = normalizeEmail(email);
+  return normalized !== '' && sha256Hex(normalized) === expectedHash;
 }
 
 export function buildTeacherIdentity(input: {

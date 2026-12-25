@@ -1,5 +1,18 @@
 import { expect, type Page } from '@playwright/test';
 
+/** 시험용 관리자. playwright.room.config.ts의 VITE_TEST_ADMIN_EMAIL_SHA256과 짝이다. */
+export const ADMIN_EMAIL = 'admin@example.com';
+
+/** 보안 규칙이 확인하는 `/admins` 등록을 에뮬레이터에 넣는다. */
+export async function seedAdmin(): Promise<void> {
+  const response = await fetch('http://127.0.0.1:9000/admins.json?ns=demo-mogaksil-default-rtdb', {
+    method: 'PUT',
+    headers: { authorization: 'Bearer owner', 'content-type': 'application/json' },
+    body: JSON.stringify({ [ADMIN_EMAIL.replaceAll('.', ',')]: true }),
+  });
+  expect(response.ok).toBe(true);
+}
+
 /**
  * Firebase Auth 에뮬레이터의 가짜 Google 로그인 창을 조작한다.
  * 계정 목록에 같은 이메일이 있으면 그 계정을 고르고, 없으면 새 계정을 만든다.
@@ -72,7 +85,7 @@ export async function loginAdmin(page: Page): Promise<void> {
   await page.goto('/admin.html');
   await expect(page.locator('#admin-app')).toBeVisible();
   if (await page.getByRole('button', { name: '관리자 Google 계정으로 로그인' }).count()) {
-    await signInWithEmulatorGoogle(page, 'ketarou85@gmail.com', '관리자');
+    await signInWithEmulatorGoogle(page, ADMIN_EMAIL, '관리자');
   }
   await expect(page.locator('#teachers-list')).toBeVisible({ timeout: 20_000 });
 }

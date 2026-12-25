@@ -2,15 +2,6 @@
   "database": {
     "rules": "database.rules.json"
   },
-  "auth": {
-    "providers": {
-      "anonymous": true,
-      "googleSignIn": {
-        "oAuthBrandDisplayName": "모각실",
-        "supportEmail": "ketarou85@gmail.com"
-      }
-    }
-  },
   "emulators": {
     "auth": {
       "host": "127.0.0.1",

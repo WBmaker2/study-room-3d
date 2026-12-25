@@ -1,6 +1,6 @@
+import { sha256Hex } from '../../src/auth/sha256';
 import { describe, expect, it } from 'vitest';
 import {
-  ADMIN_EMAIL,
   accessRequestResultMessage,
   buildTeacherIdentity,
   emailKey,
@@ -21,11 +21,11 @@ import {
 } from '../../src/auth/request-email';
 
 describe('access: 관리자·이메일 키', () => {
-  it('관리자는 ketarou85@gmail.com이고 대소문자·공백을 정리해 비교한다', () => {
-    expect(ADMIN_EMAIL).toBe('ketarou85@gmail.com');
-    expect(isAdminEmail('ketarou85@gmail.com')).toBe(true);
-    expect(isAdminEmail('  KETAROU85@Gmail.com ')).toBe(true);
-    expect(isAdminEmail('ketarou85@gmail.com.evil')).toBe(false);
+  it('관리자는 해시로 확인하고 대소문자·공백을 정리해 비교한다', () => {
+    const hash = sha256Hex('admin@example.com');
+    expect(isAdminEmail('admin@example.com', hash)).toBe(true);
+    expect(isAdminEmail('  ADMIN@Example.com ', hash)).toBe(true);
+    expect(isAdminEmail('admin@example.com.evil', hash)).toBe(false);
     expect(isAdminEmail('other@gmail.com')).toBe(false);
     expect(isAdminEmail(null)).toBe(false);
   });
@@ -59,14 +59,14 @@ describe('access: 관리자·이메일 키', () => {
       displayName: '김선생',
       isAdmin: false,
     });
-    expect(buildTeacherIdentity({ uid: 'u2', email: 'ketarou85@gmail.com', displayName: null })?.isAdmin).toBe(true);
+    expect(buildTeacherIdentity({ uid: 'u2', email: 'other@example.com', displayName: null })?.isAdmin).toBe(false);
     expect(buildTeacherIdentity({ uid: 'u3', email: null })).toBeNull();
   });
 });
 
 describe('access: 허용 목록·승인 요청 파서', () => {
   it('활성 등록이고 이메일이 같을 때만 승인한다', () => {
-    const entry = { email: 'teacher@gmail.com', active: true, addedAt: 100, addedBy: ADMIN_EMAIL };
+    const entry = { email: 'teacher@gmail.com', active: true, addedAt: 100, addedBy: 'admin@example.com' };
     expect(isApprovedTeacherEntry('Teacher@gmail.com', entry)).toBe(true);
     expect(isApprovedTeacherEntry('teacher@gmail.com', { ...entry, active: false })).toBe(false);
     expect(isApprovedTeacherEntry('other@gmail.com', entry)).toBe(false);
@@ -116,7 +116,7 @@ describe('request-email: 승인 요청 메일 내용', () => {
   });
 
   it('FormSubmit AJAX 형식과 요청자·관리자 페이지 정보를 담는다', () => {
-    expect(ACCESS_REQUEST_ENDPOINT).toBe('https://formsubmit.co/ajax/ketarou85@gmail.com');
+    expect(ACCESS_REQUEST_ENDPOINT).toBe('');
     expect(built.payload).toMatchObject({
       _template: 'table',
       _captcha: 'false',

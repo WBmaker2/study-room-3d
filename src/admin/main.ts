@@ -2,7 +2,6 @@ import '../styles/admin.css';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { onValue, ref, remove, serverTimestamp, set } from 'firebase/database';
 import {
-  ADMIN_EMAIL,
   emailKey,
   isAdminEmail,
   isValidTeacherEmail,
@@ -58,7 +57,7 @@ function errorCode(error: unknown): string {
 function adminErrorText(error: unknown, fallback: string): string {
   const code = errorCode(error);
   if (/permission|PERMISSION/.test(code)) {
-    return '관리자 권한이 없어 처리하지 못했어요. ketarou85@gmail.com 계정으로 로그인했는지 확인해 주세요.';
+    return '관리자 권한이 없어 처리하지 못했어요. 관리자 계정으로 로그인했는지 확인해 주세요.';
   }
   if (/network|offline|disconnected|unavailable/i.test(code)) {
     return '네트워크에 연결할 수 없어요. 연결을 확인하고 다시 시도해 주세요.';
@@ -247,7 +246,7 @@ function initAdmin(
             h(
               'p',
               { class: 'admin-text' },
-              `관리자(${ADMIN_EMAIL}) Google 계정으로 로그인하면 교사 허용 목록을 관리할 수 있어요.`,
+              '관리자 Google 계정으로 로그인하면 교사 허용 목록을 관리할 수 있어요.',
             ),
           ),
           ...(loginNotice
@@ -305,7 +304,7 @@ function initAdmin(
           h(
             'p',
             { class: 'admin-text' },
-            `${ADMIN_EMAIL} 관리자 계정만 이 페이지를 쓸 수 있어요. 다른 관리자 계정으로 로그인해 주세요.`,
+            '관리자 계정만 이 페이지를 쓸 수 있어요. 관리자 계정으로 다시 로그인해 주세요.',
           ),
           ...(loginNotice
             ? [
@@ -397,7 +396,7 @@ function initAdmin(
       h(
         'div',
         { class: 'admin-row__main' },
-        h('strong', { class: 'admin-row__email' }, ADMIN_EMAIL),
+        h('strong', { class: 'admin-row__email' }, normalizeEmail(auth.currentUser?.email)),
         h('span', { class: 'admin-badge' }, '관리자 · 항상 허용'),
       ),
       h('span', { class: 'admin-row__meta' }, '관리자 계정은 삭제할 수 없어요'),

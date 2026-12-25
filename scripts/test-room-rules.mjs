@@ -24,7 +24,7 @@ import {
 } from 'firebase/database';
 
 const DB_URL = 'https://demo-mogaksil-default-rtdb.firebaseio.com';
-const ADMIN_EMAIL = 'ketarou85@gmail.com';
+const ADMIN_EMAIL = 'admin@example.com';
 const CODE = 'ABC234';
 const hash = createHash('sha256').update(`mogaksil-room:${CODE}`).digest('hex');
 
@@ -139,6 +139,14 @@ async function denies(name, promise) {
     console.log(`  ok   denied: ${name}`);
   }
 }
+
+// 관리자 등록은 콘솔(에뮬레이터에서는 관리자 REST)로만 할 수 있다.
+const seeded = await fetch('http://127.0.0.1:9000/admins.json?ns=demo-mogaksil-default-rtdb', {
+  method: 'PUT',
+  headers: { authorization: 'Bearer owner', 'content-type': 'application/json' },
+  body: JSON.stringify({ [ADMIN_EMAIL.replaceAll('.', ',')]: true }),
+});
+assert.ok(seeded.ok, `관리자 등록 (${seeded.status})`);
 
 const admin = await makeUser('admin', ADMIN_EMAIL);
 const A = await makeUser('teacher-a', 'teacher.a@example.com');

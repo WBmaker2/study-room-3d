@@ -11,7 +11,7 @@
 - Firebase 실시간 방 계획·구현(Phase 2): [`docs/FIREBASE_BACKEND_PLAN.md`](docs/FIREBASE_BACKEND_PLAN.md)
 - 교사 Google 로그인·관리자 페이지 계획·결과: [`docs/TEACHER_AUTH_PLAN.md`](docs/TEACHER_AUTH_PLAN.md)
 - 백엔드 사용 비용 최적화: [`docs/BACKEND_COST_OPTIMIZATION.md`](docs/BACKEND_COST_OPTIMIZATION.md)
-- 관리자 페이지(운영): <https://wbmaker2.github.io/study-room-3d/admin.html> (관리자 `ketarou85@gmail.com`)
+- 관리자 페이지(운영): <https://wbmaker2.github.io/study-room-3d/admin.html>
 - 업데이트 내역: [`docs/UPDATELOG.md`](docs/UPDATELOG.md) (앱 안에서도 온보딩·설정 → **업데이트 내역**)
 
 ---
@@ -32,7 +32,7 @@
 - **사운드**: 빗소리·도서관·모닥불 + 카페·백색소음·파도 6종(16초·40kbps, 합계 500KB 이하 유지), 미리듣기, 완료 시 배경음 자동 덕킹
 - **운영**: PWA 설치 버튼(`beforeinstallprompt`), 업데이트 내역 접기(`<details>`), 알림 클릭 시 탭 포커스(`public/notification-sw.js`), Dependabot
 - **실시간 방(Phase 2)**: Firebase 인증·Realtime Database·보안 규칙으로 방 만들기/코드 입장/`?room=CODE`, presence, 실제 참여자 좌석 반영, 반응 3종, 교사 화면(코드·QR·인원·오늘 함께한 집중·익명 보기·잠금·방 닫기), 오프라인 폴백, 자동 정리
-- **교사 Google 로그인·관리자 페이지**: 관리자(`ketarou85@gmail.com`)가 등록한 Google 계정의 교사만 전체 기능 이용. 미승인 교사는 "관리자에게 사용 권한을 요청하겠습니까?" 알림에서 요청 → 관리자 이메일·대기 목록 → 승인 시 자동 열림, 해제 시 즉시 잠금. 학생은 열려 있는 방 링크로만 참여
+- **교사 Google 로그인·관리자 페이지**: 관리자가 등록한 Google 계정의 교사만 전체 기능 이용. 미승인 교사는 "관리자에게 사용 권한을 요청하겠습니까?" 알림에서 요청 → 관리자 이메일·대기 목록 → 승인 시 자동 열림, 해제 시 즉시 잠금. 학생은 열려 있는 방 링크로만 참여
 
 ## 지금 할 수 있는 것 (Phase 1 + Phase 3 품질·접근성)
 
@@ -201,7 +201,7 @@ BASE_PATH=/study-room-3d/ npm run build && npm run preview
 
 운영 배포에서는 **관리자가 등록한 Google 계정의 교사만** 모각실 전체 기능을 이용할 수 있습니다. 자세한 계획·규칙·검증 결과는 [`docs/TEACHER_AUTH_PLAN.md`](docs/TEACHER_AUTH_PLAN.md)에 있습니다.
 
-- **관리자**: `ketarou85@gmail.com` (Google 계정, 삭제 불가). 관리자 페이지 <https://wbmaker2.github.io/study-room-3d/admin.html>
+- **관리자**: Realtime Database의 `/admins/{emailKey}: true`로 등록한 Google 계정. 규칙을 배포하기 전에 Firebase 콘솔에서 먼저 등록해야 하며(점은 쉼표로 바꾼 키), 앱에서는 읽거나 바꿀 수 없습니다. 화면 구분용 SHA-256 값은 `src/auth/access.ts`에 있습니다. 관리자 페이지 <https://wbmaker2.github.io/study-room-3d/admin.html>
 - **관리자 페이지**에서 할 수 있는 일
   - 교사 Google 이메일 직접 등록·삭제(2단계 확인). 삭제하면 그 교사 화면은 즉시 잠기고 로그아웃됩니다.
   - 미승인 교사의 `승인 대기 요청` 확인 → `승인`(교사 등록) 또는 `요청 삭제`(거절)
@@ -209,8 +209,8 @@ BASE_PATH=/study-room-3d/ npm run build && npm run preview
 - **교사 로그인 게이트**: 메인 주소로 들어오면 Google 계정으로 로그인합니다. 승인된 교사·관리자는 바로 자습실로 들어가고, 설정에서 로그인한 계정 확인·로그아웃(관리자는 관리자 페이지 링크)을 할 수 있습니다.
 - **미승인 교사 흐름**
   1. Google 계정으로 로그인하면 **"관리자에게 사용 권한을 요청하겠습니까?"** 알림이 자동으로 뜹니다.
-  2. `요청`을 누르면 `ketarou85@gmail.com`으로 **"교실 재판소 판정 토론 사용 승인 권한 승인 요청이 들어왔습니다."** 문구가 담긴 이메일을 보내고, 관리자 페이지 `승인 대기 요청`에 남깁니다.
+  2. `요청`을 누르면 관리자에게 **"교실 재판소 판정 토론 사용 승인 권한 승인 요청이 들어왔습니다."** 문구가 담긴 이메일을 보내고, 관리자 페이지 `승인 대기 요청`에 남깁니다.
   3. "승인을 기다리고 있어요" 화면에서 기다리면 관리자가 승인하는 순간 자습실 화면이 **자동으로 열립니다**. 거절·삭제되면 다시 요청할 수 있습니다.
-  - 이메일은 무료 FormSubmit AJAX로 발송합니다. **관리자 메일함(`ketarou85@gmail.com`)으로 온 첫 확인(Activate Form) 메일의 링크를 한 번 누르면** 이후 요청 메일이 계속 배달됩니다. 확인 전에도 요청은 관리자 페이지 대기 목록에 바로 표시됩니다.
+  - 이메일은 무료 FormSubmit AJAX로 발송합니다. 주소는 저장소 비밀 값 `VITE_ACCESS_REQUEST_ENDPOINT`(`https://formsubmit.co/ajax/<FormSubmit 별칭>`)로 넣고, 비어 있으면 메일 없이 대기 목록에만 남습니다. **관리자 메일함으로 온 첫 확인(Activate Form) 메일의 링크를 한 번 누르면** 이후 요청 메일이 계속 배달됩니다. 확인 전에도 요청은 관리자 페이지 대기 목록에 바로 표시됩니다.
 - **학생 참여**: 선생님이 공유한 `?room=CODE` 링크로 들어오면 교사 로그인 없이 학생 모드로 참여합니다. 지금 열려 있는 방이 아니거나 잠긴 방이면 안내 화면에서 막히며, 학생 모드에서는 방 만들기 버튼이 보이지 않습니다.
 - **Firebase 설정**: 운영 프로젝트 `mogaksil-study-room`에 Google 로그인·익명 로그인 공급자를 켜고, 승인 도메인에 `wbmaker2.github.io`·`localhost`·`127.0.0.1`을 등록했으며, 교사 허용 목록·승인 요청·방 생성 권한을 담은 보안 규칙을 배포했습니다.

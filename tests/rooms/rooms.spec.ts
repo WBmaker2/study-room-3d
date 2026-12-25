@@ -1,7 +1,9 @@
 import { expect, test } from '@playwright/test';
-import { closeRoomAsHost, enterGuest2d, loginAdmin, loginTeacher2d } from './helpers';
+import { ADMIN_EMAIL, seedAdmin, closeRoomAsHost, enterGuest2d, loginAdmin, loginTeacher2d } from './helpers';
 
 test.describe('모각실 Phase 2 — Firebase 실시간 방 (에뮬레이터)', () => {
+  test.beforeAll(seedAdmin);
+
   test('관리자 교사가 방을 만들고 학생이 방 링크로 입장해 상태·반응·잠금·닫기를 함께 쓴다', async ({
     browser,
   }) => {
@@ -10,8 +12,8 @@ test.describe('모각실 Phase 2 — Firebase 실시간 방 (에뮬레이터)', 
     const teacher = await teacherCtx.newPage();
     const student = await studentCtx.newPage();
 
-    // 1) 관리자 계정(ketarou85@gmail.com)으로 교사 로그인 → 방 만들기 → 교사 화면(코드·QR) 자동 열림
-    await loginTeacher2d(teacher, 'ketarou85@gmail.com', '선생님', '관리자');
+    // 1) 관리자 계정으로 교사 로그인 → 방 만들기 → 교사 화면(코드·QR) 자동 열림
+    await loginTeacher2d(teacher, ADMIN_EMAIL, '선생님', '관리자');
     await teacher.getByRole('button', { name: '방 만들기·입장' }).click();
     const roomDialog = teacher.locator('dialog.modal--room');
     await expect(roomDialog).toBeVisible();

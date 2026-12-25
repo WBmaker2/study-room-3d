@@ -65,7 +65,7 @@ function adminPageUrl(): string {
 
 /**
  * 교사 로그인·허용 목록 상태를 실시간으로 지켜본다.
- * - 관리자(ketarou85@gmail.com)는 항상 승인
+ * - 관리자는 항상 승인
  * - 그 외 Google 계정은 /teachers/{emailKey}의 active 값으로 승인 여부 판단
  * - 승인된 뒤 관리자가 목록에서 빼면 onRevoked 호출
  */
@@ -282,7 +282,7 @@ export async function submitAccessRequest(): Promise<AccessRequestSubmitResult> 
   if (runtime.config.useEmulator) {
     // 에뮬레이터 테스트에서는 실제 메일을 보내지 않는다.
     emailSent = true;
-  } else {
+  } else if (ACCESS_REQUEST_ENDPOINT) {
     try {
       const { payload } = buildAccessRequestEmail({
         email,

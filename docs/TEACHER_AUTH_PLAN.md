@@ -5,14 +5,14 @@
 | 작성일 | 2026-12-24 |
 | 범위 | 관리자·승인된 교사만 모각실 전체 기능 이용, 관리자 페이지에서 교사 Google 계정 허용 목록 관리, 미승인 교사의 사용 권한 요청 알림·이메일 |
 | 백엔드 | Firebase Authentication(Google·익명) + Realtime Database 보안 규칙 (Cloud Functions 없이 무료 Spark 호환) |
-| 관리자 | `ketarou85@gmail.com` (Google 계정, 이메일 확인 완료) |
+| 관리자 | `<관리자 이메일>` (Google 계정, 이메일 확인 완료) |
 | 관리자 페이지 | `admin.html` → 운영 `https://wbmaker2.github.io/study-room-3d/admin.html` |
 
 ## 1. 접근 제어 모델
 
 | 사용자 | 들어오는 길 | 할 수 있는 일 |
 | --- | --- | --- |
-| 관리자 (`ketarou85@gmail.com`) | 메인 사이트 Google 로그인 · 관리자 페이지 Google 로그인 | 전체 기능 + 교사 계정 등록·삭제, 승인 대기 요청 승인·삭제 |
+| 관리자 (`<관리자 이메일>`) | 메인 사이트 Google 로그인 · 관리자 페이지 Google 로그인 | 전체 기능 + 교사 계정 등록·삭제, 승인 대기 요청 승인·삭제 |
 | 승인된 교사 (관리자가 등록한 Google 계정) | 메인 사이트 Google 로그인 | 전체 기능(혼자 모드·기록·방 만들기·교사 화면) |
 | 미승인 Google 계정 | 메인 사이트 Google 로그인 | 이용 불가. "관리자에게 사용 권한을 요청하겠습니까?" 알림에서 요청 가능 |
 | 학생 | 선생님이 공유한 방 링크 `?room=CODE` | **지금 열려 있는 방**에 한해 익명으로 참여. 방 만들기 버튼 없음 |
@@ -25,7 +25,7 @@
 ## 2. 관리자 페이지 (`admin.html`)
 
 - 별도 Vite 멀티 페이지 엔트리(`admin.html` + `src/admin/main.ts` + `src/styles/admin.css`). 앱 셸 PWA 캐시에서는 제외해 항상 최신 빌드로 열린다.
-- Google 로그인 후 이메일이 `ketarou85@gmail.com`이고 이메일이 확인된 계정일 때만 대시보드를 보여 준다. 다른 Google 계정은 "관리자 계정이 아니에요" 안내와 계정 전환 버튼만 보여 준다.
+- Google 로그인 후 이메일이 `<관리자 이메일>`이고 이메일이 확인된 계정일 때만 대시보드를 보여 준다. 다른 Google 계정은 "관리자 계정이 아니에요" 안내와 계정 전환 버튼만 보여 준다.
 - 대시보드 기능
   - **승인 대기 요청**: 미승인 교사가 보낸 요청 목록(이메일·요청자 이름·요청 시각). `승인`을 누르면 교사로 등록하고 요청을 정리한다. `요청 삭제`로 거절할 수 있다.
   - **등록된 교사**: 관리자 계정(삭제 불가) + 관리자가 등록한 교사 목록. 이메일을 직접 입력해 `교사 추가`할 수 있고, `삭제` → `정말 삭제` 2단계 확인으로 이용 권한을 해제한다.
@@ -37,7 +37,7 @@
 - 로그인 전: 브랜드·안내·`Google 계정으로 로그인` 버튼·`관리자 페이지` 링크. 로그인 팝업이 차단되면 리디렉션 로그인으로 넘어간다.
 - 미승인 Google 계정으로 로그인하면:
   1. "관리자에게 사용 권한을 요청하겠습니까?" 모달이 자동으로 뜬다(취소 가능).
-  2. `요청`을 누르면 `/accessRequests/{emailKey}`에 요청을 저장하고 `ketarou85@gmail.com`으로 승인 요청 이메일을 보낸다.
+  2. `요청`을 누르면 `/accessRequests/{emailKey}`에 요청을 저장하고 `<관리자 이메일>`으로 승인 요청 이메일을 보낸다.
   3. "승인을 기다리고 있어요" 화면이 되고, 관리자가 승인하면 `/teachers/{emailKey}` 변경을 감지해 **자동으로 자습실 화면이 열린다**.
   4. 이미 요청한 계정은 다시 로그인해도 대기 화면을 보여 주며, 요청이 없을 때만 모달이 자동으로 뜬다. `취소` 후에는 "관리자에게 사용 권한 요청" 버튼으로 다시 열 수 있다.
 - 승인된 뒤 관리자가 등록을 해제하면 즉시 로그아웃하고 "관리자에 의해 이용 권한이 해제됐어요" 안내와 함께 로그인 화면으로 돌아간다.
@@ -49,7 +49,7 @@
 - 요청 문구(그대로 사용)
   - 알림 제목/질문: `관리자에게 사용 권한을 요청하겠습니까?`
   - 이메일 본문 첫 줄: `교실 재판소 판정 토론 사용 승인 권한 승인 요청이 들어왔습니다.`
-- 구현: `src/auth/request-email.ts`에서 FormSubmit AJAX(`https://formsubmit.co/ajax/ketarou85@gmail.com`)로 JSON POST.
+- 구현: `src/auth/request-email.ts`에서 FormSubmit AJAX(`https://formsubmit.co/ajax/<관리자 이메일>`)로 JSON POST.
   - `_subject`, `_template: table`, `_captcha: false`, 요청자 `name`·`email`, 본문에 요청 계정·요청 시각(KST)·관리자 페이지 주소를 담는다.
   - Cloud Functions 없이 무료로 메일을 보내기 위한 선택이며, API 키 같은 비밀 값은 저장하지 않는다.
   - **첫 요청(또는 설정 확인 메일) 때 관리자 메일함으로 오는 FormSubmit 확인(Activate Form) 링크를 한 번 눌러야** 이후 요청 메일이 실제로 배달된다.
@@ -62,7 +62,7 @@
 - `/teachers/{emailKey}`: `{ email, active, addedAt, addedBy }`
   - `emailKey` = 소문자 이메일의 모든 점(`.`)을 쉼표(`,`)로 바꾼 RTDB 키 (예: `teacher.kim@gmail.com` → `teacher,kim@gmail,com`).
 - `/accessRequests/{emailKey}`: `{ email, uid, displayName, requestedAt }`
-- 관리자 판별: `auth.token.email.toLowerCase() === 'ketarou85@gmail.com'` + `email_verified == true` (규칙에 하드코딩, 삭제 불가).
+- 관리자 판별: `/admins/{emailKey}`가 `true` + `email_verified == true` (콘솔에서만 등록).
 - 읽기/쓰기 규칙 요약
   - `/teachers`: 전체 읽기는 관리자만. Google 사용자는 자기 `emailKey` 항목만 읽기 가능(승인 확인·실시간 해제 감지). 쓰기는 관리자만, 이메일 정규화·형식·키 일치·`active` 불리언·서버 시각 검증.
   - `/accessRequests`: 전체 읽기·쓰기(삭제 포함)는 관리자만. Google 사용자는 자기 키에서만 본인 이메일·본인 `uid`로 요청 생성/읽기 가능. 익명 사용자는 만들 수 없음.
@@ -101,6 +101,6 @@
 
 ## 8. 남긴 것·주의
 
-- 실제 Google 계정으로 운영 로그인·메일 수신을 끝까지 확인하려면 관리자(`ketarou85@gmail.com`)가 한 번 로그인하고, `ketarou85@gmail.com` 메일함의 FormSubmit 확인(Activate Form) 메일을 눌러야 한다.
+- 실제 Google 계정으로 운영 로그인·메일 수신을 끝까지 확인하려면 관리자(`<관리자 이메일>`)가 한 번 로그인하고, `<관리자 이메일>` 메일함의 FormSubmit 확인(Activate Form) 메일을 눌러야 한다.
 - Cloud Functions 기반의 서버 측 승인 강제(커스텀 클레임)·메일 발송은 무료 Spark 요금제 범위 밖의 선택 강화 항목으로 남긴다. 현재는 Firebase Auth + RTDB 규칙 + 관리자 페이지로 접근을 강제한다.
 - 학생이 방에서 나가거나 방이 닫힌 뒤 이미 열려 있던 탭은 기존처럼 혼자 모드로 이어서 공부할 수 있다(새로고침 시에는 교사 로그인 또는 유효한 방 링크가 필요).

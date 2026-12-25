@@ -1,6 +1,5 @@
 import {
   accessRequestResultMessage,
-  ADMIN_EMAIL,
   type TeacherIdentity,
 } from '../auth/access';
 import { ACCESS_REQUEST_PROMPT } from '../auth/request-email';
@@ -163,7 +162,7 @@ export function mountLoginGate(
         h(
           'p',
           { class: 'modal__subtitle' },
-          `${account.email} 계정은 아직 등록되지 않았어요. 요청하면 ${ADMIN_EMAIL}로 승인 요청 이메일을 보내요.`,
+          `${account.email} 계정은 아직 등록되지 않았어요. 요청하면 관리자에게 승인 요청을 보내요.`,
         ),
       ),
       h('div', { class: 'modal__body' }, statusEl),

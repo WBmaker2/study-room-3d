@@ -1,5 +1,3 @@
-import { ADMIN_EMAIL } from './access';
-
 /** 승인 대기 교사에게 보여 주는 질문 문구(요청 그대로). */
 export const ACCESS_REQUEST_PROMPT = '관리자에게 사용 권한을 요청하겠습니까?';
 
@@ -10,10 +8,11 @@ export const ACCESS_REQUEST_EMAIL_LINE =
 export const ACCESS_REQUEST_SUBJECT = `[모각실] ${ACCESS_REQUEST_EMAIL_LINE}`;
 
 /**
- * FormSubmit AJAX 엔드포인트. 서버 키 없이 관리자 이메일로 요청 메일을 보낸다.
+ * FormSubmit AJAX 엔드포인트(`https://formsubmit.co/ajax/<별칭>`). 서버 키 없이 관리자에게 요청 메일을 보낸다.
+ * 관리자 주소가 저장소에 남지 않도록 빌드 환경 변수로 받는다. 비어 있으면 메일 없이 대기 목록에만 남긴다.
  * 첫 요청 때 관리자 메일함으로 오는 확인(Activate Form) 링크를 한 번 누르면 이후 계속 발송된다.
  */
-export const ACCESS_REQUEST_ENDPOINT = `https://formsubmit.co/ajax/${ADMIN_EMAIL}`;
+export const ACCESS_REQUEST_ENDPOINT: string = import.meta.env.VITE_ACCESS_REQUEST_ENDPOINT ?? '';
 
 export type AccessRequestEmailPayload = {
   _subject: string;

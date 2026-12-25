@@ -9,6 +9,8 @@ const EMULATOR_ENV = [
   'VITE_FIREBASE_PROJECT_ID=demo-mogaksil',
   'VITE_FIREBASE_APP_ID=1:1234567890:web:demo-mogaksil',
   'VITE_FIREBASE_EMULATOR=1',
+  // admin@example.com의 SHA-256 값 (시험 전용)
+  'VITE_TEST_ADMIN_EMAIL_SHA256=258d8dc916db8cea2cafb6c3cd0cb0246efe061421dbd83ec3a350428cabda4f',
 ].join(' ');
 
 export default defineConfig({

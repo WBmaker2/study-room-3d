@@ -3,27 +3,27 @@
     ".read": false,
     ".write": false,
     "teachers": {
-      ".read": "auth != null && auth.token.email != null && auth.token.email_verified == true && auth.token.email.toLowerCase() === 'ketarou85@gmail.com'",
+      ".read": "auth != null && auth.token.email != null && auth.token.email_verified == true && root.child('admins').child(auth.token.email.toLowerCase().replace('.', ',')).val() === true",
       "$teacherKey": {
         ".read": "auth != null && auth.token.email != null && auth.token.email_verified == true && $teacherKey === auth.token.email.toLowerCase().replace('.', ',')",
-        ".write": "auth != null && auth.token.email != null && auth.token.email_verified == true && auth.token.email.toLowerCase() === 'ketarou85@gmail.com'",
+        ".write": "auth != null && auth.token.email != null && auth.token.email_verified == true && root.child('admins').child(auth.token.email.toLowerCase().replace('.', ',')).val() === true",
         ".validate": "!newData.exists() || (newData.hasChildren(['email','active','addedAt','addedBy']) && newData.child('email').isString() && newData.child('email').val() === newData.child('email').val().toLowerCase() && newData.child('email').val().replace('.', ',') === $teacherKey && newData.child('email').val().matches(/^[a-z0-9._%+-]+@[a-z0-9.-]+[.][a-z]{2,}$/) && newData.child('active').isBoolean() && newData.child('addedAt').isNumber() && newData.child('addedAt').val() <= now + 5000 && newData.child('addedAt').val() >= now - 60000 && newData.child('addedBy').isString())"
       }
     },
     "accessRequests": {
-      ".read": "auth != null && auth.token.email != null && auth.token.email_verified == true && auth.token.email.toLowerCase() === 'ketarou85@gmail.com'",
+      ".read": "auth != null && auth.token.email != null && auth.token.email_verified == true && root.child('admins').child(auth.token.email.toLowerCase().replace('.', ',')).val() === true",
       "$requestKey": {
         ".read": "auth != null && auth.token.email != null && auth.token.email_verified == true && $requestKey === auth.token.email.toLowerCase().replace('.', ',')",
-        ".write": "(auth != null && auth.token.email != null && auth.token.email_verified == true && auth.token.email.toLowerCase() === 'ketarou85@gmail.com') || (auth != null && auth.token.email != null && auth.token.email_verified == true && $requestKey === auth.token.email.toLowerCase().replace('.', ',') && newData.exists() && newData.child('email').val() === auth.token.email.toLowerCase() && newData.child('uid').val() === auth.uid)",
+        ".write": "(auth != null && auth.token.email != null && auth.token.email_verified == true && root.child('admins').child(auth.token.email.toLowerCase().replace('.', ',')).val() === true) || (auth != null && auth.token.email != null && auth.token.email_verified == true && $requestKey === auth.token.email.toLowerCase().replace('.', ',') && newData.exists() && newData.child('email').val() === auth.token.email.toLowerCase() && newData.child('uid').val() === auth.uid)",
         ".validate": "!newData.exists() || (newData.hasChildren(['email','uid','requestedAt']) && newData.child('email').isString() && newData.child('email').val() === newData.child('email').val().toLowerCase() && newData.child('email').val().replace('.', ',') === $requestKey && newData.child('uid').val() === auth.uid && newData.child('requestedAt').isNumber() && newData.child('requestedAt').val() <= now + 5000 && newData.child('requestedAt').val() >= now - 60000 && (!newData.child('displayName').exists() || newData.child('displayName').isString()))"
       }
     },
     "rooms": {
       "$hash": {
         ".read": "auth != null",
-        ".write": "auth != null && data.exists() && !newData.exists() && ((data.child('meta/hostUid').val() === auth.uid && auth.token.email != null && auth.token.email_verified == true && (auth.token.email.toLowerCase() === 'ketarou85@gmail.com' || root.child('teachers').child(auth.token.email.toLowerCase().replace('.', ',')).child('active').val() === true)) || now - data.child('meta/lastSeenAt').val() > 600000 || now - data.child('meta/createdAt').val() > 86400000)",
+        ".write": "auth != null && data.exists() && !newData.exists() && ((data.child('meta/hostUid').val() === auth.uid && auth.token.email != null && auth.token.email_verified == true && (root.child('admins').child(auth.token.email.toLowerCase().replace('.', ',')).val() === true || root.child('teachers').child(auth.token.email.toLowerCase().replace('.', ',')).child('active').val() === true)) || now - data.child('meta/lastSeenAt').val() > 600000 || now - data.child('meta/createdAt').val() > 86400000)",
         "meta": {
-          ".write": "auth != null && auth.token.email != null && auth.token.email_verified == true && (auth.token.email.toLowerCase() === 'ketarou85@gmail.com' || root.child('teachers').child(auth.token.email.toLowerCase().replace('.', ',')).child('active').val() === true) && ((!data.exists() && newData.exists() && newData.child('hostUid').val() === auth.uid) || (data.exists() && newData.exists() && data.child('hostUid').val() === auth.uid && newData.child('hostUid').val() === auth.uid && newData.child('createdAt').val() === data.child('createdAt').val() && newData.child('name').val() === data.child('name').val()))",
+          ".write": "auth != null && auth.token.email != null && auth.token.email_verified == true && (root.child('admins').child(auth.token.email.toLowerCase().replace('.', ',')).val() === true || root.child('teachers').child(auth.token.email.toLowerCase().replace('.', ',')).child('active').val() === true) && ((!data.exists() && newData.exists() && newData.child('hostUid').val() === auth.uid) || (data.exists() && newData.exists() && data.child('hostUid').val() === auth.uid && newData.child('hostUid').val() === auth.uid && newData.child('createdAt').val() === data.child('createdAt').val() && newData.child('name').val() === data.child('name').val()))",
           ".validate": "newData.hasChildren(['name','hostUid','locked','createdAt','lastSeenAt']) && newData.child('name').isString() && newData.child('name').val().matches(/^.{2,30}$/) && newData.child('hostUid').isString() && newData.child('hostUid').val().matches(/^.{6,128}$/) && newData.child('locked').isBoolean() && newData.child('createdAt').isNumber() && newData.child('lastSeenAt').isNumber()",
           "createdAt": {
             ".validate": "newData.isNumber() && newData.val() <= now + 5000 && newData.val() >= now - 60000"
@@ -33,7 +33,7 @@
             ".validate": "newData.isNumber() && newData.val() <= now + 5000 && newData.val() >= now - 600000"
           },
           "locked": {
-            ".write": "auth != null && auth.token.email != null && auth.token.email_verified == true && (auth.token.email.toLowerCase() === 'ketarou85@gmail.com' || root.child('teachers').child(auth.token.email.toLowerCase().replace('.', ',')).child('active').val() === true) && data.exists() && newData.exists() && data.parent().child('hostUid').val() === auth.uid",
+            ".write": "auth != null && auth.token.email != null && auth.token.email_verified == true && (root.child('admins').child(auth.token.email.toLowerCase().replace('.', ',')).val() === true || root.child('teachers').child(auth.token.email.toLowerCase().replace('.', ',')).child('active').val() === true) && data.exists() && newData.exists() && data.parent().child('hostUid').val() === auth.uid",
             ".validate": "newData.isBoolean()"
           }
         },
@@ -60,7 +60,7 @@
     "roomIndex": {
       "$hash": {
         ".read": "auth != null",
-        ".write": "auth != null && ((!data.exists() && newData.exists() && root.child('rooms').child($hash).child('meta/hostUid').val() === auth.uid && auth.token.email != null && auth.token.email_verified == true && (auth.token.email.toLowerCase() === 'ketarou85@gmail.com' || root.child('teachers').child(auth.token.email.toLowerCase().replace('.', ',')).child('active').val() === true)) || (data.exists() && newData.exists() && root.child('rooms').child($hash).child('presence').child(auth.uid).exists()) || (data.exists() && !newData.exists() && ((root.child('rooms').child($hash).child('meta/hostUid').val() === auth.uid && auth.token.email != null && auth.token.email_verified == true && (auth.token.email.toLowerCase() === 'ketarou85@gmail.com' || root.child('teachers').child(auth.token.email.toLowerCase().replace('.', ',')).child('active').val() === true)) || now - data.child('lastSeenAt').val() > 600000 || now - data.child('createdAt').val() > 86400000)))",
+        ".write": "auth != null && ((!data.exists() && newData.exists() && root.child('rooms').child($hash).child('meta/hostUid').val() === auth.uid && auth.token.email != null && auth.token.email_verified == true && (root.child('admins').child(auth.token.email.toLowerCase().replace('.', ',')).val() === true || root.child('teachers').child(auth.token.email.toLowerCase().replace('.', ',')).child('active').val() === true)) || (data.exists() && newData.exists() && root.child('rooms').child($hash).child('presence').child(auth.uid).exists()) || (data.exists() && !newData.exists() && ((root.child('rooms').child($hash).child('meta/hostUid').val() === auth.uid && auth.token.email != null && auth.token.email_verified == true && (root.child('admins').child(auth.token.email.toLowerCase().replace('.', ',')).val() === true || root.child('teachers').child(auth.token.email.toLowerCase().replace('.', ',')).child('active').val() === true)) || now - data.child('lastSeenAt').val() > 600000 || now - data.child('createdAt').val() > 86400000)))",
         ".validate": "!newData.exists() || (newData.hasChildren(['createdAt','lastSeenAt']) && newData.child('createdAt').isNumber() && newData.child('lastSeenAt').isNumber() && newData.child('lastSeenAt').val() <= now + 5000 && newData.child('lastSeenAt').val() >= now - 600000)"
       }
     }
