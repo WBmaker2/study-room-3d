@@ -35,7 +35,7 @@ jobs:
           VITE_FIREBASE_APP_ID: ${{ vars.VITE_FIREBASE_APP_ID }}
           VITE_ACCESS_REQUEST_ENDPOINT: ${{ secrets.VITE_ACCESS_REQUEST_ENDPOINT }}
       - run: npm run size
-      - uses: actions/configure-pages@v5
+      - uses: actions/configure-pages@v6
         with:
           enablement: true
       - uses: actions/upload-pages-artifact@v3
